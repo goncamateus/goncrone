@@ -20,6 +20,8 @@
   O protocolo e seu uso no PX4. Usar para: mensagens, comandos e o [Mission Protocol](https://mavlink.io/en/services/mission.html).
 - [PX4: Missions](https://docs.px4.io/main/en/flying/missions) e [QGroundControl Guide](https://docs.qgroundcontrol.com/master/en/)
   Planejar, enviar e executar. Usar para: a meta final.
+- [Microsoft: Containerizing GUI applications with WSLg](https://github.com/microsoft/wslg/blob/main/samples/container/Containers.md) e [GPU selection in WSLg](https://github.com/microsoft/wslg/wiki/GPU-selection-in-WSLg)
+  Janela e OpenGL na GPU a partir de containers no WSL2. Usar para: problemas de display e de escolha de placa.
 - [Gazebo Harmonic](https://gazebosim.org/docs/harmonic/)
   Documentação do simulador. Usar para: mundos SDF, sensores e problemas de renderização.
 
@@ -32,6 +34,5 @@
 
 ## Gaps
 
-- OpenGL na GPU dentro de container no WSL2 com Docker Desktop: a doc do PX4 só garante renderização por software. Precisa de teste nosso.
 - QGroundControl em container: nenhuma imagem oficial encontrada até agora.
 - Regras brasileiras (ANAC, DECEA, Anatel) para voo real: pesquisar quando o hardware entrar.

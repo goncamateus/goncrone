@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3. Gazebo na GPU</title>
+<link rel="stylesheet" href="../assets/estilo.css"><script src="../assets/licao.js" defer></script>
+</head>
+<body><main>
+<p class="trilha">Lição 3 · Anterior: <a href="0002-o-nosso-dockerfile.html">O nosso Dockerfile</a> · Consulta: <a href="../reference/mapa-do-stack.html">mapa do stack</a></p>
+<h1>Gazebo na GPU</h1>
+<p class="lead">Hoje a CPU desenha cada quadro do Gazebo. Você vai passar esse trabalho para a RTX 4070 e provar que funcionou, sem instalar nada no Ubuntu.</p>
+<p>Isso abre espaço para o que vem depois: QGroundControl, ROS 2, câmeras e mundos maiores na mesma máquina.</p>
+
+<h2>Meça antes de mudar</h2>
+<p>Na raiz do projeto, suba o ambiente e espere a janela abrir:</p>
+<pre><code>docker compose up -d</code></pre>
+<p>Pergunte ao Gazebo quem está desenhando, e veja o custo:</p>
+<pre><code>docker compose exec sim grep -h GL_RENDERER /root/.gz/rendering/ogre2.log</code></pre>
+<pre class="saida"><code>GL_RENDERER = llvmpipe (LLVM 20.1.2, 256 bits)</code></pre>
+<pre><code>docker stats --no-stream uav-sim-1</code></pre>
+<p><code>llvmpipe</code> é um desenhista por software: usa só a CPU. Aqui o container ficou perto de 300%, ou três núcleos. Anote o seu número.</p>
+
+<h2>Primeira tentativa: <code>gpus: all</code></h2>
+<p>É a resposta que quase todo tutorial dá. Antes de testar, um palpite: vai funcionar?</p>
+<p>No <code>compose.yaml</code>, apague a linha <code>LIBGL_ALWAYS_SOFTWARE</code> e acrescente isto ao serviço <code>sim</code>, no mesmo nível de <code>image</code>:</p>
+<pre><code>    gpus: all</code></pre>
+<pre><code>docker compose up -d</code></pre>
+<p>O compose recria o container. Quando a janela abrir, repita a pergunta:</p>
+<pre><code>docker compose exec sim grep -h GL_RENDERER /root/.gz/rendering/ogre2.log</code></pre>
+<p>Continua <code>llvmpipe</code>. A GPU está disponível no container, mas o Gazebo não a usa.</p>
+
+<h2>Por quê: calcular e desenhar são caminhos diferentes</h2>
+<p>No WSL2, <code>gpus: all</code> entrega o necessário para <strong>CUDA</strong>, ou seja, cálculo. O Gazebo precisa de <strong>OpenGL</strong>, ou seja, desenho. No WSL2, o desenho <a href="https://devblogs.microsoft.com/directx/directx-heart-linux/">passa pelo DirectX do Windows</a>:</p>
+<div class="rolagem"><table>
+<tr><th>Etapa</th><th>Quem faz</th><th>Onde está</th></tr>
+<tr><td>1</td><td>O Gazebo pede um desenho em OpenGL</td><td>Na nossa imagem</td></tr>
+<tr><td>2</td><td>O Mesa, com o driver <code>d3d12</code>, traduz para Direct3D 12</td><td>Na nossa imagem</td></tr>
+<tr><td>3</td><td>As bibliotecas Direct3D para Linux recebem o pedido</td><td><code>/usr/lib/wsl</code>, fornecido pelo Windows</td></tr>
+<tr><td>4</td><td>O dispositivo <code>/dev/dxg</code> leva o pedido ao Windows</td><td>No kernel do WSL2</td></tr>
+<tr><td>5</td><td>O driver NVIDIA do Windows aciona a placa</td><td>No Windows</td></tr>
+</table></div>
+<p>As etapas 1 e 2 já existem na imagem: o Mesa veio como dependência do Gazebo. Falta dar ao container acesso às etapas 3 e 4 e mandar o Mesa usar esse caminho.</p>
+
+<h2>A configuração certa</h2>
+<p>Apague o <code>gpus: all</code>. O serviço <code>sim</code> completo fica assim:</p>
+<pre><code>name: uav
+
+services:
+  sim:
+    build: docker/sim
+    image: uav/sim:1.18.0
+    stdin_open: true
+    tty: true
+    environment:
+      PX4_PARAM_NAV_DLL_ACT: 0      # sem QGC por enquanto; sai na lição do QGC
+      HEADLESS: ${HEADLESS:-}       # 1 = sem janela
+      DISPLAY: ":0"
+      QT_QPA_PLATFORM: xcb
+      # OpenGL na GPU pelo WSL2: Mesa -> Direct3D 12 -> /dev/dxg
+      GALLIUM_DRIVER: d3d12
+      MESA_D3D12_DEFAULT_ADAPTER_NAME: NVIDIA
+      LD_LIBRARY_PATH: /usr/lib/wsl/lib
+    devices:
+      - /dev/dxg
+    volumes:
+      - type: bind
+        source: /mnt/wslg/.X11-unix
+        target: /tmp/.X11-unix
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: /usr/lib/wsl
+        target: /usr/lib/wsl
+        read_only: true
+        bind: {create_host_path: false}</code></pre>
+<p>O dispositivo, a pasta e o <code>LD_LIBRARY_PATH</code> são os três itens que a <a href="https://github.com/microsoft/wslg/blob/main/samples/container/Containers.md">Microsoft documenta para containers no WSLg</a>. As outras duas variáveis escolhem o driver e a placa.</p>
+<pre><code>docker compose up -d</code></pre>
+<pre><code>docker compose exec sim grep -h GL_RENDERER /root/.gz/rendering/ogre2.log</code></pre>
+<pre class="saida"><code>GL_RENDERER = D3D12 (NVIDIA GeForce RTX 4070 Laptop GPU)</code></pre>
+<pre><code>docker stats --no-stream uav-sim-1</code></pre>
+<p>Aqui o uso de CPU caiu para cerca de 160%. Parte do que sobra é a física, que continua na CPU.</p>
+
+<h2>O que cada linha segura</h2>
+<p>Testei a configuração retirando um item por vez:</p>
+<div class="rolagem"><table>
+<tr><th>Sem isto</th><th>Resultado nesta máquina</th></tr>
+<tr><td><code>GALLIUM_DRIVER</code></td><td>Volta ao <code>llvmpipe</code>, sem avisar</td></tr>
+<tr><td><code>MESA_D3D12_DEFAULT_ADAPTER_NAME</code></td><td>Usa a GPU Intel do notebook, e a janela não ficou aberta</td></tr>
+<tr><td><code>LD_LIBRARY_PATH</code></td><td>A janela não abre</td></tr>
+<tr><td><code>/dev/dxg</code></td><td>A janela não abre</td></tr>
+</table></div>
+<p>Nenhuma dessas falhas impede o PX4 de chegar ao <code>Ready for takeoff!</code>. Por isso vale perguntar pelo <code>GL_RENDERER</code> em vez de confiar que “subiu, então está na GPU”.</p>
+
+<h2>Quebre de propósito</h2>
+<p>Se a janela não abre, o drone ainda voa? Dê seu palpite e teste:</p>
+<pre><code>docker compose down</code></pre>
+<pre><code>docker compose run --rm -e LD_LIBRARY_PATH= sim</code></pre>
+<p>Depois do <code>Ready for takeoff!</code>, no <code>pxh&gt;</code>:</p>
+<pre><code>commander takeoff</code></pre>
+<pre><code>listener vehicle_local_position</code></pre>
+<details><summary>Resposta</summary>
+<p>Voa, e o <code>z</code> negativo confirma. O Gazebo são dois processos: o <strong>servidor</strong> calcula física e sensores, e a <strong>janela</strong> só mostra. Na lição 1 você matou os dois, e o tempo parou porque o servidor morreu. É também por isso que <code>HEADLESS=1</code> funciona.</p>
+<p>Uma exceção para o futuro: câmeras simuladas são desenhadas pelo servidor. Com elas, ele também vai depender da GPU.</p></details>
+<p>Saia com <kbd>Ctrl</kbd>+<kbd>C</kbd>.</p>
+
+<h2>Versione</h2>
+<pre><code>git add . && git commit -m "Gazebo desenha na GPU via Direct3D 12"</code></pre>
+<p class="nota">Esta configuração é própria do WSL2. Em um Linux nativo com NVIDIA, o caminho é outro: <code>gpus: all</code> com <code>NVIDIA_DRIVER_CAPABILITIES</code> incluindo <code>graphics</code> e <code>display</code>. (<a href="https://docs.px4.io/main/en/simulation/gazebo_container_gui">fonte</a>)</p>
+
+<h2>Teste a memória</h2>
+<p>As duas últimas são de conversas e lições anteriores.</p>
+<div class="quiz" data-quiz='[
+{"p":"Por que gpus: all não bastou para o Gazebo no WSL2?","o":["Porque entrega desenho, não cálculo","Porque entrega cálculo, não desenho","Porque entrega memória, não cálculo"],"c":1,"e":"CUDA funciona, mas o OpenGL precisa do caminho Mesa, Direct3D 12 e /dev/dxg."},
+{"p":"A janela abriu. Como confirmar que a RTX está desenhando?","o":["Ler o GL_RENDERER dentro do log","Ver se o PX4 está pronto","Ver se o build passou limpo"],"c":0,"e":"Sem o driver certo, tudo sobe normalmente em llvmpipe."},
+{"p":"O que o controlador do PX4 calcula antes de dividir o esforço?","o":["Torque e corrente de cada motor","Tensão e corrente de cada ESC","Torque e empuxo para o corpo"],"c":2,"e":"O control_allocator transforma isso em um comando para cada motor."},
+{"p":"No drone real, de onde vem a posição usada no voo?","o":["Da estimativa feita pelo EKF2","Da medida exata do Gazebo","Da missão enviada pelo QGC"],"c":0,"e":"O EKF2 combina os sensores. A missão diz aonde ir, não onde o drone está."}
+]'></div>
+
+<h2>Leitura recomendada</h2>
+<p><a href="https://github.com/microsoft/wslg/blob/main/samples/container/Containers.md">Containerizing GUI applications with WSLg</a>, da Microsoft. Leia até o fim da seção sobre vGPU e localize no seu compose cada item que ela pede.</p>
+
+<h2>Traga para a conversa</h2>
+<p>Volte ao Claude Code com o seu antes e depois de CPU, e responda sem consultar: por que <code>gpus: all</code> não bastou? E por que o drone voa sem a janela, se na lição 1 o tempo parou sem o Gazebo?</p>
+<footer>Próxima: QGroundControl em container, e o MAVLink ligando os dois. · Comandos testados em 23/12/2026 com PX4 v1.18.0, Mesa 25.2.8 e WSL 2.6.1.</footer>
+</main></body></html>

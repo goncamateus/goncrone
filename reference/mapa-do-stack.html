@@ -54,6 +54,7 @@
 <tr><td><code>HEADLESS=1 docker compose up -d</code></td><td>Subir sem janela</td></tr>
 <tr><td><code>docker compose exec sim px4-commander takeoff</code></td><td>Falar com o PX4 de fora</td></tr>
 <tr><td><code>docker compose logs -f sim</code></td><td>Acompanhar o PX4</td></tr>
+<tr><td><code>docker compose exec sim grep -h GL_RENDERER /root/.gz/rendering/ogre2.log</code></td><td>Ver quem desenha: <code>D3D12 (NVIDIA…)</code> é GPU, <code>llvmpipe</code> é CPU (<a href="../lessons/0003-gazebo-na-gpu.html">lição 3</a>)</td></tr>
 <tr><td><code>docker compose down</code></td><td>Encerrar e descartar</td></tr>
 </table>
 

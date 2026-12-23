@@ -7,7 +7,7 @@
 
 ## Host (verificado em 2026-12-23)
 - Docker Desktop 4.52, runtime `nvidia` disponível. `--network host` aqui é a rede da VM do Docker Desktop, não a do Ubuntu.
-- WSLg ok. Há `/dev/dxg`, não há `/dev/dri`: OpenGL na GPU deve passar por Mesa d3d12 (a testar na lição de GPU).
+- WSLg ok. Há `/dev/dxg`, não há `/dev/dri`: OpenGL na GPU passa por Mesa d3d12 (testado, funciona com o Mesa do Ubuntu 24.04). Há também uma GPU Intel Arc: sem `MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA`, ela é escolhida.
 - `px4io/px4-sitl-gazebo:v1.18.0` (681 MB comprimida, 2,2 GB no disco). GUI via WSLg abre com llvmpipe, RTF 1,0, ~3,5 núcleos.
 - Nesta versão a imagem não traz `glxinfo`, apesar do que diz a doc.
 - `PX4_HOME_LAT/LON/ALT` funciona com o Gazebo novo (testado no Rio). A doc só cita Gazebo Classic.
@@ -33,3 +33,6 @@
 - Build do zero: ~10 min (apt do Ubuntu lento, ~0,8 MB/s). Imagem `uav/sim:1.18.0`: 1,98 GB. `ldd` sem faltas.
 - Abrir a lição 3 cobrando: sensores x estado, comandos de motor, `/default.sdf`.
 - Lição do QGC: PX4 envia MAVLink para 127.0.0.1; redirecionar para o container do QGC e remover `NAV_DLL_ACT=0`.
+- Lição 3 entregue em 2026-12-23, testada. CPU do container: ~310% (llvmpipe) para ~165% (RTX 4070). `gpus: all` sozinho fica em llvmpipe.
+- O usuário versiona o repositório por conta própria (commits por lição). Não commitar por ele.
+- Câmeras simuladas (servidor renderizando na GPU) ainda não testadas.
