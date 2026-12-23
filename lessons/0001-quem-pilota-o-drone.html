@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>1. Quem pilota o drone?</title>
+<link rel="stylesheet" href="../assets/estilo.css"><script src="../assets/licao.js" defer></script>
+</head>
+<body><main>
+<p class="trilha">Lição 1 · Consulta: <a href="../reference/mapa-do-stack.html">mapa do stack</a></p>
+<h1>Quem pilota o drone?</h1>
+<p class="lead">Você vai decolar um UAV simulado e retirar as peças em volta dele, uma a uma. O que parar de funcionar mostra para que cada peça serve.</p>
+
+<h2>Antes de tudo, um palpite</h2>
+<p>Responda de cabeça, ou anote. Errar aqui ajuda a fixar a resposta depois.</p>
+<ol>
+<li>Sem QGroundControl aberto, o drone consegue decolar?</li>
+<li>Sem nenhum processo ROS 2 rodando, ele consegue?</li>
+<li>Se o Gazebo morrer no meio do caminho, o que acontece com o PX4?</li>
+</ol>
+
+<h2>O mapa</h2>
+<figure><mapa-stack></mapa-stack>
+<figcaption>O PX4 está no centro. Cada vizinho fala com ele por um caminho próprio.</figcaption></figure>
+<p><strong>PX4</strong> é o autopiloto. Ele <a href="https://docs.px4.io/main/en/concept/architecture">estima o estado do veículo e calcula o comando dos motores</a>. Por dentro, seus módulos trocam mensagens por um barramento chamado uORB, que você pode imaginar como tópicos ROS 2 que só existem dentro do PX4.</p>
+<p><strong>Gazebo</strong> faz o papel do mundo: recebe o comando dos motores, calcula a física e devolve leituras de sensores.</p>
+
+<h3>Dois ajustes no seu modelo inicial</h3>
+<p><strong>MAVLink não é a ponte padrão com o ROS 2.</strong> O PX4 usa MAVLink para falar com <a href="https://docs.px4.io/main/en/mavlink/">estações de solo, SDKs e componentes externos</a>. Para o ROS 2, o caminho é o <a href="https://docs.px4.io/main/en/middleware/uxrce_dds">uXRCE-DDS</a>, que expõe mensagens uORB como tópicos. Sua ideia tem origem real: o pacote MAVROS liga o ROS ao PX4 por MAVLink, e ainda existe.</p>
+<p><strong>O PX4 executa a missão, mas não a planeja.</strong> A missão é <a href="https://docs.px4.io/main/en/flight_modes_mc/mission">normalmente criada na estação de solo e enviada ao autopiloto</a>. Depois do envio, quem voa de ponto em ponto é o PX4.</p>
+
+<h2>Prática: retire as peças</h2>
+<p>Abra um terminal do Ubuntu. A imagem é a oficial do PX4, com o Gazebo incluído, e já foi baixada nesta máquina.</p>
+
+<h3>1. Suba o simulador</h3>
+<pre><code>docker run --rm -it --name uav \
+  --mount type=bind,src=/mnt/wslg/.X11-unix,dst=/tmp/.X11-unix,readonly \
+  -e DISPLAY=:0 -e QT_QPA_PLATFORM=xcb -e LIBGL_ALWAYS_SOFTWARE=1 \
+  px4io/px4-sitl-gazebo:v1.18.0</code></pre>
+<p>Uma janela do Gazebo deve abrir com um quadricóptero no chão. O terminal vira o console do PX4, com o prompt <code>pxh&gt;</code>. Se avisos cobrirem o prompt, tecle Enter.</p>
+<p class="nota">O <code>--mount</code> entrega ao container o socket da tela do WSLg. <code>LIBGL_ALWAYS_SOFTWARE=1</code> desenha pela CPU, então a janela pode ficar lenta. A GPU terá uma lição própria. (<a href="https://docs.px4.io/main/en/simulation/gazebo_container_gui">fonte</a>)</p>
+
+<h3>2. Tente decolar sem estação de solo</h3>
+<p>No <code>pxh&gt;</code>:</p>
+<pre><code>commander takeoff</code></pre>
+<pre class="saida"><code>Preflight Fail: No connection to the GCS
+Arming denied: Resolve system health failures first</code></pre>
+<p>GCS é a estação de solo, no nosso caso o QGroundControl. O PX4 recusou, mas repare no motivo: ele <em>consegue</em> voar sem ela e <em>escolhe</em> não fazer isso, por segurança. É uma regra configurável.</p>
+
+<h3>3. Desligue a regra e decole</h3>
+<p><a href="https://docs.px4.io/main/en/advanced_config/parameter_reference#NAV_DLL_ACT"><code>NAV_DLL_ACT</code></a> define o que fazer quando a conexão com a estação cai. Aqui ele vale 2 (voltar para casa); 0 desativa.</p>
+<pre><code>param set NAV_DLL_ACT 0</code></pre>
+<p>Espere o <code>Ready for takeoff!</code> e repita:</p>
+<pre><code>commander takeoff</code></pre>
+<p>O drone sobe até cerca de 2,5 m e fica pairando. Nenhuma estação de solo participou.</p>
+<div class="aviso"><strong>Só na simulação.</strong> Em um drone real, essa proteção age quando você perde o contato com ele. A mudança some junto com o container, por causa do <code>--rm</code>.</div>
+
+<h3>4. Confira se o ROS 2 participou</h3>
+<pre><code>uxrce_dds_client status</code></pre>
+<pre class="saida"><code>Running, disconnected</code></pre>
+<p>O lado PX4 da ponte está ligado, mas ninguém atende do outro lado. O drone está no ar mesmo assim.</p>
+
+<h3>5. Leia a posição direto do uORB</h3>
+<pre><code>listener vehicle_local_position</code></pre>
+<p>Procure o campo <code>z</code>. Antes de seguir: por que ele é <em>negativo</em> se o drone está no alto?</p>
+<details><summary>Resposta</summary>
+<p>O PX4 usa eixos NED: norte, leste e <em>para baixo</em>. Subir diminui o <code>z</code>. O ROS 2 usa ENU, com o eixo para cima. Essa <a href="https://docs.px4.io/main/en/ros2/user_guide">conversão</a> será sua responsabilidade quando ligarmos os dois.</p></details>
+
+<h3>6. Pouse e retire o Gazebo</h3>
+<pre><code>commander land</code></pre>
+<p>Depois do <code>Disarmed by landing</code>, abra um <strong>segundo terminal</strong> e mate só o Gazebo:</p>
+<pre><code>docker exec uav pkill -f 'gz sim'</code></pre>
+<p>A janela fecha, mas o PX4 continua vivo. Volte ao <code>pxh&gt;</code> e rode duas vezes, com alguns segundos de intervalo:</p>
+<pre><code>listener vehicle_local_position</code></pre>
+<p>Compare o <code>timestamp</code> das duas leituras: é o mesmo. O tempo do PX4 parou, porque <a href="https://docs.px4.io/main/en/sim_gazebo_gz/">é o Gazebo que avança o relógio dele a cada passo</a>. Isso se chama <em>lockstep</em>.</p>
+<p>Para sair, tecle <kbd>Ctrl</kbd>+<kbd>C</kbd>. Se o terminal não responder, use <code>docker stop uav</code> no outro.</p>
+
+<h2>O que o experimento mostrou</h2>
+<div class="rolagem"><table>
+<tr><th>Peça retirada</th><th>Efeito</th><th>Conclusão</th></tr>
+<tr><td>QGroundControl</td><td>Recusa por segurança, contornável</td><td>Supervisiona, não pilota</td></tr>
+<tr><td>ROS 2</td><td>Nenhum</td><td>Opcional: entra quando você quer dar inteligência extra</td></tr>
+<tr><td>Gazebo</td><td>O tempo para</td><td>É o mundo do PX4; no drone real, sensores e motores de verdade ocupam esse lugar</td></tr>
+</table></div>
+
+<h2>Teste a memória</h2>
+<p>Sem rolar para cima.</p>
+<div class="quiz" data-quiz='[
+{"p":"Seu nó ROS 2 precisa ler a posição do drone. Qual é o caminho padrão?","o":["Do PX4 pelo MAVLink até o nó","Do Gazebo pelo uORB até o nó","Do PX4 pelo uXRCE até o nó"],"c":2,"e":"O client no PX4 fala com o Agent, que publica os dados como tópicos ROS 2."},
+{"p":"Você enviou a missão. Quem conduz o drone de ponto em ponto?","o":["O PX4, com a missão recebida","O QGC, com a missão guardada","O Gazebo, com a missão lida"],"c":0,"e":"A missão fica guardada no autopiloto, que a executa."},
+{"p":"Por que a primeira decolagem foi recusada?","o":["Faltava nó ROS 2 ativo","Faltava uma estação de solo","Faltava um sinal do Gazebo"],"c":1,"e":"A mensagem era No connection to the GCS. O ROS 2 também faltava, e isso não impediu o voo."},
+{"p":"Ao passar para um drone real, qual peça sai de cena?","o":["O PX4, trocado pelo piloto","O Gazebo, trocado pelo mundo","O MAVLink, trocado pelo rádio"],"c":1,"e":"O PX4 vai para a controladora de voo, e o MAVLink continua, agora transportado pelo rádio."}
+]'></div>
+
+<h2>Leitura recomendada</h2>
+<p><a href="https://docs.px4.io/main/en/concept/architecture">PX4 Architectural Overview</a>, da equipe do PX4. Leia até o fim de “Flight Stack” e procure no diagrama os módulos <code>commander</code> e <code>navigator</code>.</p>
+
+<h2>Traga para a conversa</h2>
+<p>Volte ao Claude Code e explique, com suas palavras, o papel de cada peça e quais dos seus três palpites erraram. É isso que define o ritmo da próxima lição. Pergunte também sobre qualquer mensagem do console que tenha parecido estranha.</p>
+<footer>Próxima: <a href="0002-o-nosso-dockerfile.html">o nosso Dockerfile</a>, construído a partir do que esta imagem oficial faz por dentro. · Comandos testados em 23/12/2026 com PX4 v1.18.0 e Gazebo Sim 8.15.0.</footer>
+</main></body></html>
