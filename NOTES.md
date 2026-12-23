@@ -51,3 +51,6 @@
 
 - Lição 5 entregue em 2026-12-23, testada pela interface (Ibirapuera, 470 m, pouso em casa; missão continua sem QGC com `COM_DLL_EXCEPT=1`). Ela já cobre `HOME_*`; o item 8 da rota fica com mundos e terreno.
 - Próxima, item 6: ROS 2. O Agent pode usar `network_mode: service:sim` (porta 8888 no localhost).
+- O repositório do usuário é público no GitHub. Nunca pedir para versionar `.env`, coordenadas ou dados pessoais; exemplos sempre com lugares públicos.
+- Lição 6 entregue em 2026-12-23, testada: 50 Hz, QoS errado avisa, queda do Agent não afeta o voo e a ponte reconecta. Build do zero: 6 min, 966 MB. Tópicos versionados têm sufixo (`_v1`, `vehicle_status_v4`).
+- Próxima: Offboard. Partir de `ros2/posicao.py` do usuário.

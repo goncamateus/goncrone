@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>6. O drone em tópicos</title>
+<link rel="stylesheet" href="../assets/estilo.css"><script src="../assets/licao.js" defer></script>
+</head>
+<body><main>
+<p class="trilha">Lição 6 · Anterior: <a href="0005-primeira-missao.html">A primeira missão</a> · Consulta: <a href="../reference/mapa-do-stack.html">mapa do stack</a></p>
+<h1>O drone em tópicos</h1>
+<p class="lead">Você vai ligar o ROS 2 ao PX4 e escrever um nó que acompanha o voo. Seu futuro planejador de rotas precisa primeiro saber onde o drone está.</p>
+<figure><mapa-stack foco="ros2,agent,px4"></mapa-stack><figcaption>O elo de hoje: PX4, Agent e o seu nó.</figcaption></figure>
+
+<h2>As duas metades da ponte</h2>
+<p>Na lição 1, o <code>uxrce_dds_client status</code> respondeu <code>Running, disconnected</code>. Era metade de uma ponte. O <strong>client</strong> roda dentro do PX4. A outra metade é o <strong>Agent</strong>, que recebe os dados do client e os <a href="https://docs.px4.io/main/en/middleware/uxrce_dds">publica no DDS</a>, a rede em que o ROS 2 conversa.</p>
+<p>O PX4 não vira um nó ROS 2. O Agent fala por ele.</p>
+
+<h2>Escreva o Dockerfile</h2>
+<pre><code>mkdir -p docker/ros2 ros2</code></pre>
+<p>Crie <code>docker/ros2/Dockerfile</code> com os quatro blocos.</p>
+<h3>Bloco 1: uma base com nome</h3>
+<pre><code># syntax=docker/dockerfile:1
+FROM ros:jazzy-ros-base@sha256:72ddfbf080e5aa3f12270626523dbfd8f38a2becb494ef19d40850196bf33adb AS base</code></pre>
+<p>Todos os estágios seguintes partem de <code>base</code>. O que for compilado em um funciona no outro.</p>
+<h3>Bloco 2: o Agent</h3>
+<pre><code># Estágio 1: compila o Agent, o tradutor entre o PX4 e o DDS
+FROM base AS agent
+ADD https://github.com/eProsima/Micro-XRCE-DDS-Agent.git#v2.4.3 /src
+RUN cmake -S /src -B /build -DCMAKE_BUILD_TYPE=Release \
+ &amp;&amp; cmake --build /build -j"$(nproc)" \
+ &amp;&amp; DESTDIR=/saida cmake --install /build</code></pre>
+<p>O <code>ADD</code> com <code>#v2.4.3</code> clona o repositório nessa tag, sem precisar de um <code>git clone</code>. Já existe a versão 3, mas a documentação do PX4 indica a 2.4.3. O <code>DESTDIR</code> junta tudo o que foi instalado em uma pasta fácil de copiar.</p>
+<h3>Bloco 3: as mensagens</h3>
+<pre><code># Estágio 2: compila as mensagens do PX4, na mesma versão do nosso PX4
+FROM base AS mensagens
+ADD https://github.com/PX4/px4_msgs.git#b04f358bc492c8ae27bc2036a698374f8ce74f22 /ws/src/px4_msgs
+RUN . /opt/ros/jazzy/setup.sh \
+ &amp;&amp; cd /ws &amp;&amp; colcon build --merge-install --install-base /opt/px4_msgs</code></pre>
+<p>É a decisão mais importante do arquivo. Quem lê uma mensagem precisa da <a href="https://docs.px4.io/main/en/middleware/uxrce_dds">mesma definição de quem a escreveu</a>. O código longo é o commit do ramo <code>release/1.18</code>, igual à versão do nosso PX4. Se um dia você atualizar o PX4, atualize esta linha junto.</p>
+<h3>Bloco 4: a imagem final</h3>
+<pre><code># Estágio 3: a imagem final, só com os resultados
+FROM base
+COPY --from=agent /saida/ /
+RUN ldconfig
+COPY --from=mensagens /opt/px4_msgs /opt/px4_msgs
+RUN sed -i '/^exec/i source /opt/px4_msgs/setup.bash' /ros_entrypoint.sh
+WORKDIR /ws
+CMD ["bash"]</code></pre>
+<p>Só os resultados entram. O <code>sed</code> faz o container já iniciar conhecendo as mensagens do PX4, como o seu <code>source install/setup.bash</code> de costume.</p>
+
+<h2>Dois serviços, uma imagem</h2>
+<p>No <code>compose.yaml</code>, acrescente estes dois serviços depois do <code>qgc</code> e <strong>antes</strong> da seção <code>volumes:</code> do fim do arquivo:</p>
+<pre><code>  agent:
+    build: docker/ros2
+    image: uav/ros2:jazzy
+    network_mode: service:sim
+    command: MicroXRCEAgent udp4 -p 8888
+
+  ros2:
+    image: uav/ros2:jazzy
+    network_mode: service:sim
+    volumes:
+      - ./ros2:/ws
+    command: sleep infinity</code></pre>
+<p>O <code>service:sim</code> você já conhece: o PX4 procura o Agent em <code>localhost:8888</code> e o encontra. A pasta <code>ros2/</code> do projeto aparece no container como <code>/ws</code>, então você edita no seu editor e roda lá dentro.</p>
+<pre><code>docker compose up -d --build</code></pre>
+<p class="nota">Do zero, este build levou 6 minutos aqui. O seu deve aproveitar o cache.</p>
+
+<h2>Veja o drone virar tópicos</h2>
+<p>Abra um shell com o ROS 2 carregado e fique nele:</p>
+<pre><code>docker compose exec ros2 /ros_entrypoint.sh bash</code></pre>
+<pre><code>ros2 topic list | grep fmu</code></pre>
+<p>Se vier vazio, repita após alguns segundos. O nome conta a direção, do ponto de vista do PX4:</p>
+<ul>
+<li><code>/fmu/out/...</code>: o que o PX4 informa.</li>
+<li><code>/fmu/in/...</code>: o que ele aceita receber. É por aqui que o seu planejador vai comandar.</li>
+</ul>
+<pre><code>ros2 topic hz /fmu/out/vehicle_local_position_v1</code></pre>
+<p>São 50 mensagens por segundo. É o mesmo <code>vehicle_local_position</code> que você lia com o <code>listener</code>. O <code>_v1</code> é a <a href="https://docs.px4.io/main/en/middleware/uorb">versão da mensagem</a>, e tutoriais antigos não o trazem.</p>
+
+<h2>Escreva o seu nó</h2>
+<p>No seu editor, crie <code>ros2/posicao.py</code>:</p>
+<pre><code>import rclpy
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from px4_msgs.msg import VehicleLocalPosition
+
+
+class Posicao(Node):
+    def __init__(self):
+        super().__init__('posicao')
+        self.create_subscription(
+            VehicleLocalPosition,
+            '/fmu/out/vehicle_local_position_v1',
+            self.recebe,
+            qos_profile_sensor_data)          # PX4 publica em best effort
+
+    def recebe(self, m):
+        leste, norte, cima = 0.0, 0.0, 0.0    # TODO: NED (PX4) -&gt; ENU (ROS 2)
+        self.get_logger().info(
+            f'leste {leste:6.1f}  norte {norte:6.1f}  cima {cima:6.1f}',
+            throttle_duration_sec=1.0)
+
+
+rclpy.init()
+try:
+    rclpy.spin(Posicao())
+except (KeyboardInterrupt, ExternalShutdownException):
+    pass
+</code></pre>
+<p><strong>Complete a linha do <code>TODO</code>.</strong> O PX4 entrega <code>x</code> norte, <code>y</code> leste e <code>z</code> para baixo. Tente antes de abrir a resposta.</p>
+<details><summary>Resposta</summary>
+<pre><code>        leste, norte, cima = m.y, m.x, -m.z</code></pre>
+<p>Norte e leste trocam de lugar, e o vertical troca de sinal. A regra vale para vetores no referencial do mundo; orientações (quatérnios) exigem outra conta.</p></details>
+<p>No shell do ROS 2:</p>
+<pre><code>python3 posicao.py</code></pre>
+<p>Decole pelo QGroundControl, ou refaça sua missão, e acompanhe. <code>cima</code> deve ser <strong>positivo</strong> no ar. Quando o ícone andar para a direita no mapa, <code>leste</code> deve aumentar. O mapa é a sua conferência.</p>
+
+<h2>Dois experimentos</h2>
+<h3>1. A armadilha clássica</h3>
+<p>Pare o nó com <kbd>Ctrl</kbd>+<kbd>C</kbd>, troque <code>qos_profile_sensor_data)</code> por <code>10)</code> e rode de novo. Você já escreveu nós assim muitas vezes. O que acontece?</p>
+<details><summary>Resposta</summary>
+<pre class="saida"><code>offering incompatible QoS. No messages will be received from it.
+Last incompatible policy: RELIABILITY</code></pre>
+<p>Com <code>10</code>, seu nó exige entrega garantida (<em>reliable</em>). O PX4 publica sem garantia (<em>best effort</em>): prefere o dado novo a reenviar o velho. O <a href="https://docs.ros.org/en/jazzy/Concepts/Intermediate/About-Quality-of-Service-Settings.html">DDS não liga os dois</a>, e o nó fica mudo. Desfaça a troca.</p></details>
+<h3>2. Derrube a ponte em voo</h3>
+<p>Com o drone no ar e o nó rodando, dê seu palpite e, em <strong>outro terminal</strong>:</p>
+<pre><code>docker compose stop agent</code></pre>
+<details><summary>Resposta</summary>
+<p>O nó se cala, e o drone nem percebe: continua pairando, sem failsafe. Compare com a lição 4, em que perder o QGroundControl causou um retorno. Por enquanto o ROS 2 só <em>observa</em>, e ninguém depende dele. Quando ele passar a <em>comandar</em>, na próxima lição, isso muda.</p></details>
+<pre><code>docker compose start agent</code></pre>
+<p>Em poucos segundos as mensagens voltam, sem reiniciar o nó.</p>
+
+<h2>Acerto de contas com a lição 5</h2>
+<p>Seu drone voltou no meio da missão, sinal de que a exceção não estava ativa. Refaça com o hábito de todo operador, <strong>conferir antes de voar</strong>:</p>
+<pre><code>docker compose exec sim px4-param set COM_DLL_EXCEPT 1
+docker compose exec sim px4-param show COM_DLL_EXCEPT</code></pre>
+<p>O <code>show</code> precisa terminar em <code>: 1</code>. Inicie a missão, rode <code>docker compose stop qgc</code> no caminho e acompanhe pelo seu próprio nó: ele é a sua estação agora.</p>
+
+<h2>Versione</h2>
+<pre><code>git add . && git commit -m "Ponte ROS 2 e nó de posição"</code></pre>
+
+<h2>Teste a memória</h2>
+<div class="quiz" data-quiz='[
+{"p":"Seu nó lê x=30, y=-10, z=-20 do PX4. Onde está o drone?","o":["30 m norte, 10 m oeste, 20 m acima","30 m leste, 10 m sul, 20 m acima","30 m norte, 10 m oeste, 20 m abaixo"],"c":0,"e":"NED: x é norte, y negativo é oeste e z negativo é acima."},
+{"p":"O tópico aparece na lista, mas seu nó não recebe nada. O que olhar primeiro?","o":["A versão usada no Gazebo","O QoS escolhido na assinatura","O volume montado no QGC"],"c":1,"e":"O PX4 publica em best effort, e um assinante reliable não se conecta a ele."},
+{"p":"Você atualizou o PX4 para outra versão. O que precisa mudar junto?","o":["A placa usada no desenho","A porta usada pelo QGC","O commit usado no px4_msgs"],"c":2,"e":"As definições das mensagens precisam ser as mesmas dos dois lados."},
+{"p":"O drone voltou no meio da missão. Que linha do log confirma um failsafe?","o":["A que diz Ready for takeoff","A linha que diz Failsafe activated","A que diz Disarmed by landing"],"c":1,"e":"No fim normal de uma missão, o retorno acontece sem essa linha."}
+]'></div>
+
+<h2>Leitura recomendada</h2>
+<p><a href="https://docs.px4.io/main/en/ros2/user_guide">PX4: ROS 2 User Guide</a>. Leia “ROS 2 Subscriber QoS Settings” e “ROS 2 &amp; PX4 Frame Conventions”. São as duas fontes de quase todo problema de quem começa.</p>
+
+<h2>Traga para a conversa</h2>
+<p>Volte ao Claude Code e conte: acertou a conversão de primeira? E a missão, desta vez, foi até o fim sem a estação? Responda sem consultar: por que derrubar o Agent não causou nada, e derrubar o QGroundControl sim?</p>
+<footer>Próxima: o ROS 2 assume o comando, e o seu código move o drone. · Testado em 23/12/2026 com ROS 2 Jazzy, Agent v2.4.3 e PX4 v1.18.0.</footer>
+</main></body></html>

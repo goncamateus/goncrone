@@ -70,8 +70,9 @@ docker compose exec sim px4-commander status</code></pre>
 <p class="nota">A mudança do parâmetro some no próximo <code>docker compose down</code>.</p>
 
 <h2>Versione</h2>
-<p>O <code>.env</code> guarda uma escolha sua, não a definição do ambiente. Uma prática comum é ignorá-lo e versionar um exemplo:</p>
-<pre><code>cp .env .env.example && echo .env >> .gitignore
+<p>O <code>.env</code> guarda uma escolha sua, não a definição do ambiente. Uma prática comum é ignorá-lo e versionar um exemplo com um <strong>lugar público</strong>. Nunca copie o seu <code>.env</code> para o exemplo: ele pode revelar onde você mora.</p>
+<pre><code>echo .env >> .gitignore
+printf 'HOME_LAT=-23.5874\nHOME_LON=-46.6576\nHOME_ALT=759\n' > .env.example
 git add . && git commit -m "Local de decolagem configurável e primeira missão"</code></pre>
 
 <h2>Teste a memória</h2>
@@ -87,5 +88,5 @@ git add . && git commit -m "Local de decolagem configurável e primeira missão"
 
 <h2>Traga para a conversa</h2>
 <p>Volte ao Claude Code e conte: que lugar você escolheu, qual foi seu palpite ao desligar a estação no meio da missão e o que aconteceu. E responda sem consultar: quem planejou, quem guardou e quem executou a rota?</p>
-<footer>Próxima: o ROS 2 entra em cena, e o drone vira um conjunto de tópicos. · Testado em 23/12/2026 com QGroundControl v5.1.5 e PX4 v1.18.0.</footer>
+<footer>Próxima: <a href="0006-o-drone-em-topicos.html">o drone em tópicos</a>, com o ROS 2. · Testado em 23/12/2026 com QGroundControl v5.1.5 e PX4 v1.18.0.</footer>
 </main></body></html>
