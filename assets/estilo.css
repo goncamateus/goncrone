@@ -1,0 +1,32 @@
+:root{--papel:#fbfaf6;--tinta:#22252a;--suave:#666a70;--linha:#d9d5ca;--destaque:#a8431f;--ok:#2c6e49;--caixa:#f2efe6;--cod:#1f2430;--codt:#e9e6dc}
+*{box-sizing:border-box}
+body{margin:0;background:var(--papel);color:var(--tinta);font:18px/1.6 Charter,"Iowan Old Style",Georgia,serif}
+main{max-width:46rem;margin:0 auto;padding:3rem 1.25rem 5rem}
+h1{font-size:2.3rem;line-height:1.15;margin:.2rem 0 1rem;font-weight:600;text-wrap:balance}
+h2{font-size:1.4rem;margin:2.8rem 0 .6rem;line-height:1.25}
+h3{font-size:1.08rem;margin:1.8rem 0 .3rem}
+a{color:var(--destaque);text-underline-offset:.15em}
+.trilha,.nota,figcaption,footer{font-size:.88rem;color:var(--suave)}
+.lead{font-size:1.15rem}
+code{font:.86em ui-monospace,"Cascadia Code",Consolas,monospace;background:var(--caixa);padding:.08em .3em;border-radius:3px;overflow-wrap:anywhere}
+pre{position:relative;background:var(--cod);color:var(--codt);padding:1rem;border-radius:6px;overflow-x:auto;line-height:1.5}
+pre code{background:none;padding:0;overflow-wrap:normal}
+pre.saida{background:var(--caixa);color:var(--tinta);border:1px solid var(--linha)}
+pre button{position:absolute;top:.45rem;right:.45rem;font-size:.75rem;padding:.15rem .5rem;background:#39405080;color:inherit;border:1px solid #687086;border-radius:4px;cursor:pointer}
+table{border-collapse:collapse;width:100%;font-size:.92rem;margin:1rem 0}
+th,td{text-align:left;vertical-align:top;padding:.5rem .7rem .5rem 0;border-bottom:1px solid var(--linha)}
+.rolagem{overflow-x:auto}
+.aviso{background:var(--caixa);border-radius:6px;padding:.9rem 1.1rem;margin:1.2rem 0}
+figure{margin:1.6rem 0}
+details{margin:.8rem 0;border:1px solid var(--linha);border-radius:6px;padding:.6rem 1rem}
+summary{cursor:pointer;font-weight:600}
+.quiz fieldset{border:1px solid var(--linha);border-radius:6px;margin:1.2rem 0;padding:1rem}
+.quiz legend{font-weight:600;padding:0 .4rem}
+.quiz button{display:block;width:100%;text-align:left;font:inherit;font-size:.95rem;color:inherit;background:transparent;border:1px solid var(--linha);border-radius:5px;padding:.5rem .8rem;margin:.4rem 0;cursor:pointer}
+.quiz button:hover:enabled,.quiz button:focus-visible{border-color:var(--tinta)}
+.quiz button.certa{border-color:var(--ok);background:#2c6e491c}
+.quiz button.errada{border-color:var(--destaque);background:#a8431f18}
+mapa-stack{display:block}
+mapa-stack svg{width:100%;height:auto;min-width:34rem}
+footer{border-top:1px solid var(--linha);margin-top:3.5rem;padding-top:1rem}
+@media print{body{background:#fff;font-size:11pt}main{max-width:none;padding:0}pre{white-space:pre-wrap;background:#fff;color:#000;border:1px solid #999}pre button{display:none}h2,h3{break-after:avoid}pre,table,figure{break-inside:avoid}}

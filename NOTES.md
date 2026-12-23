@@ -1,0 +1,35 @@
+# Notas
+
+## Preferências
+- Lições em português, sessões de 1 a 2 h (cabe uma lição e prática longa no terminal).
+- Quer entender os Dockerfiles, não só executá-los. Já é confortável com Docker: não explicar camadas ou volumes; explicar decisões (base, rede, GPU, display, entrypoint).
+- Já conhece ROS 2: usar como ponte (uORB se parece com tópicos; ENU x NED).
+
+## Host (verificado em 2026-12-23)
+- Docker Desktop 4.52, runtime `nvidia` disponível. `--network host` aqui é a rede da VM do Docker Desktop, não a do Ubuntu.
+- WSLg ok. Há `/dev/dxg`, não há `/dev/dri`: OpenGL na GPU deve passar por Mesa d3d12 (a testar na lição de GPU).
+- `px4io/px4-sitl-gazebo:v1.18.0` (681 MB comprimida, 2,2 GB no disco). GUI via WSLg abre com llvmpipe, RTF 1,0, ~3,5 núcleos.
+- Nesta versão a imagem não traz `glxinfo`, apesar do que diz a doc.
+- `PX4_HOME_LAT/LON/ALT` funciona com o Gazebo novo (testado no Rio). A doc só cita Gazebo Classic.
+- `warehouse-drone` tem PX4 v1.16.2 e Agent v2.4.3; `wd/gz-spike:kisak` é um spike anterior de Mesa mais novo. Úteis para comparar, não alterar.
+
+## Rota provisória (ajustar a cada registro de aprendizado)
+1. Quem pilota o drone (mapa e experimento de remoção)
+2. Nosso Dockerfile do PX4 + Gazebo, a partir do que a imagem oficial faz; `git init` e compose
+3. GPU e janela no WSL2: sair do llvmpipe
+4. QGroundControl em container; MAVLink e as portas 14550 e 14540
+5. Primeira missão: planejar, enviar, executar
+6. ROS 2: Agent, `px4_msgs`, `/fmu/*`, QoS, NED x ENU
+7. Offboard: um planejador de rotas próprio em ROS 2 comanda o PX4 (interesse declarado do usuário), e os failsafes
+8. Qualquer lugar do mundo: home, altitude, mundos, terreno
+9. Missão final e o que muda no drone real
+
+## Pendências
+- `GLOSSARY.md` só quando o usuário usar os termos corretamente. Candidatos: autopiloto, GCS, SITL, lockstep, uORB, failsafe.
+
+## Estado do curso
+- Lição 2 entregue em 2026-12-23, testada de ponta a ponta. O usuário cria `docker/sim/Dockerfile` e `compose.yaml`; não criar por ele.
+- O `.deb` `px4-gazebo` não está no Releases da v1.18.0, apesar da doc. Por isso o Dockerfile copia `/opt/px4-gazebo` da imagem oficial, fixada por digest.
+- Build do zero: ~10 min (apt do Ubuntu lento, ~0,8 MB/s). Imagem `uav/sim:1.18.0`: 1,98 GB. `ldd` sem faltas.
+- Abrir a lição 3 cobrando: sensores x estado, comandos de motor, `/default.sdf`.
+- Lição do QGC: PX4 envia MAVLink para 127.0.0.1; redirecionar para o container do QGC e remover `NAV_DLL_ACT=0`.
