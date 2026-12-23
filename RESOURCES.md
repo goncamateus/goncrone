@@ -22,6 +22,8 @@
   Planejar, enviar e executar. Usar para: a meta final.
 - [Microsoft: Containerizing GUI applications with WSLg](https://github.com/microsoft/wslg/blob/main/samples/container/Containers.md) e [GPU selection in WSLg](https://github.com/microsoft/wslg/wiki/GPU-selection-in-WSLg)
   Janela e OpenGL na GPU a partir de containers no WSL2. Usar para: problemas de display e de escolha de placa.
+- [PX4: Safety (Failsafes)](https://docs.px4.io/main/en/config/safety) e [MAVLink: Heartbeat](https://mavlink.io/en/services/heartbeat.html)
+  O que o PX4 faz quando algo falha, e como a conexão é detectada. Usar para: failsafes e perda de link.
 - [Gazebo Harmonic](https://gazebosim.org/docs/harmonic/)
   Documentação do simulador. Usar para: mundos SDF, sensores e problemas de renderização.
 
@@ -34,5 +36,4 @@
 
 ## Gaps
 
-- QGroundControl em container: nenhuma imagem oficial encontrada até agora.
 - Regras brasileiras (ANAC, DECEA, Anatel) para voo real: pesquisar quando o hardware entrar.

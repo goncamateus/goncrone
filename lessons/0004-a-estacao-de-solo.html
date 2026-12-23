@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>4. A estação de solo</title>
+<link rel="stylesheet" href="../assets/estilo.css"><script src="../assets/licao.js" defer></script>
+</head>
+<body><main>
+<p class="trilha">Lição 4 · Anterior: <a href="0003-gazebo-na-gpu.html">Gazebo na GPU</a> · Consulta: <a href="../reference/mapa-do-stack.html">mapa do stack</a></p>
+<h1>A estação de solo</h1>
+<p class="lead">Você vai pôr o QGroundControl em um container, decolar por ele e depois derrubá-lo em pleno voo para ver o que o PX4 decide sozinho.</p>
+<figure><mapa-stack foco="qgc,px4"></mapa-stack><figcaption>Hoje trabalhamos só neste elo.</figcaption></figure>
+
+<h2>O que mantém os dois ligados</h2>
+<p>Quem participa de uma rede MAVLink anuncia sua presença com uma mensagem periódica, o <a href="https://mavlink.io/en/services/heartbeat.html"><strong>heartbeat</strong></a>. Enquanto o PX4 recebe o do QGroundControl, considera que há alguém supervisionando.</p>
+<p>Foi o que faltou na lição 1, no <code>No connection to the GCS</code>. Na época você desligou a regra com <code>NAV_DLL_ACT</code>. Agora vai cumpri-la.</p>
+
+<h2>Escreva o Dockerfile</h2>
+<p>O QGroundControl é distribuído como <strong>AppImage</strong>: um arquivo único que traz o programa e quase todas as bibliotecas.</p>
+<pre><code>mkdir -p docker/qgc</code></pre>
+<p>Crie <code>docker/qgc/Dockerfile</code> com estes quatro blocos.</p>
+
+<h3>Bloco 1: abrir o AppImage</h3>
+<pre><code># syntax=docker/dockerfile:1
+
+# Estágio 1: baixa e abre o AppImage oficial
+FROM ubuntu:24.04 AS appimage
+WORKDIR /tmp/qgc
+ADD --chmod=755 --checksum=sha256:9a47e4cf269d9e4f897f582f6b19aa7ebf1e9e67c9d68a532a45b541354bc344 \
+    https://github.com/mavlink/qgroundcontrol/releases/download/v5.1.5/QGroundControl-x86_64.AppImage qgc.AppImage
+RUN ./qgc.AppImage --appimage-extract &gt; /dev/null \
+ &amp;&amp; chmod -R a+rX squashfs-root</code></pre>
+<p>Normalmente um AppImage se monta como um disco, usando FUSE, que exigiria permissões extras no container. Com <code>--appimage-extract</code> ele apenas se descompacta. A pasta sai legível só pelo root, e o <code>chmod</code> libera a leitura para o usuário do bloco 4.</p>
+
+<h3>Bloco 2: o que o AppImage não traz</h3>
+<pre><code># Estágio 2: a nossa imagem
+FROM ubuntu:24.04
+
+# O AppImage traz o Qt, mas espera que o sistema tenha OpenGL, X11 e fontes
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean \
+ &amp;&amp; apt-get update \
+ &amp;&amp; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      ca-certificates \
+      fonts-dejavu-core \
+      libdrm2 \
+      libegl1 \
+      libfontconfig1 \
+      libfribidi0 \
+      libgbm1 \
+      libgl1 \
+      libgl1-mesa-dri \
+      libharfbuzz0b \
+      libwayland-client0 \
+      libx11-xcb1 \
+      libxcb-cursor0 \
+      libxkbcommon-x11-0 \
+      libxrandr2 \
+ &amp;&amp; rm -rf /var/lib/apt/lists/*</code></pre>
+<p>Encontrei boa parte desta lista rodando <code>ldd</code> no programa extraído, em um Ubuntu limpo. É a mesma situação da lição 2: copiar um binário não copia o que ele espera do sistema. O <code>ca-certificates</code> permite baixar os mapas por HTTPS.</p>
+
+<h3>Bloco 3: só o resultado</h3>
+<pre><code>COPY --from=appimage /tmp/qgc/squashfs-root /opt/qgc</code></pre>
+<p>O AppImage original fica no primeiro estágio e não pesa na imagem final.</p>
+
+<h3>Bloco 4: um usuário comum</h3>
+<pre><code># O QGroundControl se recusa a rodar como root
+RUN useradd --create-home piloto
+USER piloto
+ENV LANG=C.UTF-8
+WORKDIR /home/piloto
+ENTRYPOINT ["/opt/qgc/AppRun"]</code></pre>
+
+<h2>Ligue os dois no compose</h2>
+<p>No <code>compose.yaml</code>, faça duas mudanças:</p>
+<ol>
+<li>No serviço <code>sim</code>, <strong>apague</strong> a linha <code>PX4_PARAM_NAV_DLL_ACT: 0</code>. A proteção volta a valer.</li>
+<li>No fim do arquivo, acrescente:</li>
+</ol>
+<pre><code>  qgc:
+    build: docker/qgc
+    image: uav/qgc:5.1.5
+    network_mode: service:sim       # mesmo localhost do PX4
+    tmpfs: /tmp                     # apaga a trava do QGC a cada parada
+    environment:
+      DISPLAY: ":0"
+      QT_QPA_PLATFORM: xcb
+      GALLIUM_DRIVER: d3d12
+      MESA_D3D12_DEFAULT_ADAPTER_NAME: NVIDIA
+      LD_LIBRARY_PATH: /usr/lib/wsl/lib
+    devices:
+      - /dev/dxg
+    volumes:
+      - type: bind
+        source: /mnt/wslg/.X11-unix
+        target: /tmp/.X11-unix
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: /usr/lib/wsl
+        target: /usr/lib/wsl
+        read_only: true
+        bind: {create_host_path: false}
+      - qgc:/home/piloto            # ajustes, planos e mapas baixados
+
+volumes:
+  qgc:</code></pre>
+<p>A parte gráfica você já conhece da lição 3. As novidades são três.</p>
+<p><strong><code>network_mode: service:sim</code></strong> faz os dois containers dividirem a mesma rede, <code>localhost</code> inclusive. O PX4 envia MAVLink para a porta 14550 do <code>localhost</code>, e o QGroundControl já escuta nela. Por isso nenhum dos dois precisa de configuração.</p>
+<p><strong><code>tmpfs: /tmp</code></strong> deixa o <code>/tmp</code> em memória, e ele some quando o container para. O QGroundControl cria ali uma trava para não abrir duas vezes. Se for encerrado à força, a trava fica para trás, e ele se recusa a voltar com <code>A second instance is already running</code>. Descobri isso testando esta lição.</p>
+<p><strong>O volume <code>qgc</code></strong> guarda ajustes, planos e mapas quando o container é descartado.</p>
+
+<h2>Decole pela estação</h2>
+<pre><code>docker compose up -d --build</code></pre>
+<p>Na primeira vez, o QGroundControl abre uma janela de preferências. Confira se as unidades estão em metros e clique em <strong>Ok</strong>.</p>
+<p>O canto superior esquerdo deve mostrar <strong>Ready</strong>. O mapa mostra Zurique, a posição padrão do simulador.</p>
+<ol>
+<li>Clique em <strong>Takeoff</strong>, na barra da esquerda.</li>
+<li>A régua à direita ajusta a altitude. Deixe em 3 m.</li>
+<li><strong>Segure</strong> o botão <strong>Takeoff</strong> que apareceu no topo, por uns dois segundos. Um clique rápido não faz nada, para evitar acidentes.</li>
+</ol>
+<p>O estado muda para <strong>Flying</strong>. Observe as duas janelas: a do Gazebo mostra o mundo simulado; a do QGroundControl mostra o que o PX4 <em>informa</em> por MAVLink.</p>
+
+<h3>Veja o elo pelo lado do PX4</h3>
+<pre><code>docker compose exec sim px4-mavlink status
+docker compose logs --tail 150 --no-log-prefix sim | grep -E 'GCS heartbeat|18570'</code></pre>
+<pre class="saida"><code>transport protocol: UDP (18570, remote port: 14550)
+GCS heartbeat valid</code></pre>
+<p class="nota">O segundo comando é necessário porque o PX4 escreve essa resposta no console dele, e não no seu terminal.</p>
+
+<h2>Derrube a estação em voo</h2>
+<p>Com o drone no ar, imagine que o rádio do operador falhou. Antes de rodar, dê seu palpite: o drone cai, continua parado ou faz outra coisa?</p>
+<pre><code>docker compose stop qgc
+docker compose logs -f --since 5s --no-log-prefix sim</code></pre>
+<p>Espere uns 20 segundos:</p>
+<pre class="saida"><code>Connection to ground station lost
+Failsafe activated: entering Hold for 5 seconds
+Failsafe activated
+RTL: start return at 3 m (3 m above destination)
+RTL: land at destination</code></pre>
+<p>Saia dos logs com <kbd>Ctrl</kbd>+<kbd>C</kbd>. O PX4 seguiu um <a href="https://docs.px4.io/main/en/config/safety">plano de contingência</a>:</p>
+<div class="rolagem"><table>
+<tr><th>Momento</th><th>O que faz</th><th>Parâmetro</th></tr>
+<tr><td>10 s sem heartbeat</td><td>Declara a conexão perdida</td><td><code>COM_DL_LOSS_T</code></td></tr>
+<tr><td>Mais 5 s</td><td>Paira, dando tempo ao operador</td><td><code>COM_FAIL_ACT_T</code></td></tr>
+<tr><td>Depois</td><td>Volta ao ponto de partida e pousa (RTL)</td><td><code>NAV_DLL_ACT</code> = 2</td></tr>
+</table></div>
+<p>Foi esse comportamento que o <code>NAV_DLL_ACT: 0</code> desligava. Em um drone real, ele pode ser a diferença entre um susto e um drone perdido.</p>
+<p>Traga a estação de volta. Ela se reconecta sozinha:</p>
+<pre><code>docker compose start qgc</code></pre>
+
+<h2>Versione</h2>
+<pre><code>git add . && git commit -m "QGroundControl em container, ligado por MAVLink"</code></pre>
+
+<h2>Teste a memória</h2>
+<div class="quiz" data-quiz='[
+{"p":"O QGC sumiu em voo. Quem decidiu voltar para casa?","o":["O QGC, antes de encerrar","O PX4, por conta própria","O Gazebo, ao perder contato"],"c":1,"e":"O failsafe mora no autopiloto, justamente para funcionar sem a estação."},
+{"p":"Por que os dois se acharam sem configurar endereço?","o":["O compose traduziu os nomes","O MAVLink varreu a rede","Os containers dividem o localhost"],"c":2,"e":"network_mode: service:sim põe ambos na mesma rede, e a porta 14550 é o padrão dos dois lados."},
+{"p":"O mapa do QGC mostra a posição do drone. De onde ela vem?","o":["Da estimativa enviada pelo PX4","Da posição exata do Gazebo","Do satélite usado no mapa"],"c":0,"e":"O QGC só conhece o que chega por MAVLink. Ele nem sabe que existe um Gazebo."},
+{"p":"O QGC abre, mas está em llvmpipe. O que falta?","o":["O caminho de cálculo CUDA","O caminho de desenho Direct3D","O caminho de mensagens MAVLink"],"c":1,"e":"É o mesmo caso da lição 3: GALLIUM_DRIVER, /dev/dxg e as bibliotecas de /usr/lib/wsl."}
+]'></div>
+
+<h2>Leitura recomendada</h2>
+<p><a href="https://docs.px4.io/main/en/config/safety">PX4: Safety (Failsafe) Configuration</a>. Leia a introdução e a seção “Data Link Loss Failsafe”. Depois passe os olhos pelos outros failsafes e escolha um que você gostaria de provocar.</p>
+
+<h2>Traga para a conversa</h2>
+<p>Volte ao Claude Code e conte: seu palpite sobre a queda da estação estava certo? Explique também por que faz sentido o failsafe ficar no PX4, e não no QGroundControl.</p>
+<footer>Próxima: planejar uma missão, enviá-la e vê-la voar. · Testado em 23/12/2026 com QGroundControl v5.1.5 e PX4 v1.18.0.</footer>
+</main></body></html>

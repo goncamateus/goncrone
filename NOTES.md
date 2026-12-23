@@ -36,3 +36,11 @@
 - Lição 3 entregue em 2026-12-23, testada. CPU do container: ~310% (llvmpipe) para ~165% (RTX 4070). `gpus: all` sozinho fica em llvmpipe.
 - O usuário versiona o repositório por conta própria (commits por lição). Não commitar por ele.
 - Câmeras simuladas (servidor renderizando na GPU) ainda não testadas.
+
+## Preparação da lição 4 (QGC), testado em 2026-12-23
+- QGC v5.1.5: AppImage extraído no build (sem FUSE), usuário comum (recusa root), `chmod a+rX` na pasta extraída, 853 MB.
+- `network_mode: service:sim`: QGC e PX4 dividem o localhost; conecta sozinho na 14550. Sem `NAV_DLL_ACT`, chega a `Ready for takeoff!`.
+- QGC parado em voo: ~12 s depois, "Connection to ground station lost", Hold por 5 s, RTL e pouso.
+- QGC parado à força deixa trava em `/tmp` e não volta ("second instance", porque é sempre PID 1). Resolvido com `tmpfs: /tmp`.
+- No QGC, a confirmação do Takeoff exige segurar o botão; clique simples não age.
+- Lição 4 entregue em 2026-12-23, testada (takeoff pela interface, failsafe e reconexão). Imagem `uav/qgc:5.1.5` já no cache.
