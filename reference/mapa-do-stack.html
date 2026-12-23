@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Referência: mapa do stack</title>
+<link rel="stylesheet" href="../assets/estilo.css"><script src="../assets/licao.js" defer></script>
+</head>
+<body><main>
+<p class="trilha">Referência · Vem da <a href="../lessons/0001-quem-pilota-o-drone.html">lição 1</a></p>
+<h1>Mapa do stack</h1>
+<mapa-stack></mapa-stack>
+
+<h2>Peças</h2>
+<div class="rolagem"><table>
+<tr><th>Peça</th><th>Papel</th><th>No drone real</th></tr>
+<tr><td>PX4</td><td>Autopiloto: estima, controla, executa missões e aplica failsafes</td><td>Roda na controladora de voo</td></tr>
+<tr><td>uORB</td><td>Barramento de mensagens dentro do PX4</td><td>Igual</td></tr>
+<tr><td>Gazebo</td><td>Física, sensores e relógio</td><td>Sai: entra o mundo</td></tr>
+<tr><td>MAVLink</td><td>Protocolo com estação de solo, SDKs e componentes</td><td>Igual, em geral por rádio</td></tr>
+<tr><td>QGroundControl</td><td>Planeja, envia e supervisiona a missão</td><td>Igual</td></tr>
+<tr><td>uXRCE-DDS</td><td>Client no PX4 e Agent fora dele: uORB vira tópico ROS 2</td><td>Agent no computador de bordo</td></tr>
+<tr><td>ROS 2</td><td>Seus algoritmos; opcional para voar</td><td>No computador de bordo</td></tr>
+</table></div>
+
+<h2>Portas de destino (UDP)</h2>
+<table>
+<tr><th>Porta</th><th>Quem escuta</th></tr>
+<tr><td>14550</td><td>QGroundControl</td></tr>
+<tr><td>14540</td><td>MAVSDK e outras APIs offboard</td></tr>
+<tr><td>8888</td><td>Micro XRCE-DDS Agent</td></tr>
+</table>
+<p class="nota">Fonte: <a href="https://docs.px4.io/main/en/simulation/px4_sitl_prebuilt_packages">Pre-built SITL Packages</a>.</p>
+
+<h2>Console do PX4 (<code>pxh&gt;</code>)</h2>
+<table>
+<tr><th>Comando</th><th>Para quê</th></tr>
+<tr><td><code>commander check</code></td><td>Saber se pode armar</td></tr>
+<tr><td><code>commander takeoff</code></td><td>Armar e decolar</td></tr>
+<tr><td><code>commander land</code></td><td>Pousar no lugar</td></tr>
+<tr><td><code>commander status</code></td><td>Ver se está armado e em que modo</td></tr>
+<tr><td><code>listener &lt;tópico&gt;</code></td><td>Ler uma mensagem uORB</td></tr>
+<tr><td><code>param show &lt;nome&gt;</code></td><td>Ler um parâmetro</td></tr>
+<tr><td><code>param set &lt;nome&gt; &lt;valor&gt;</code></td><td>Mudar um parâmetro</td></tr>
+<tr><td><code>mavlink status</code></td><td>Ver os links MAVLink</td></tr>
+<tr><td><code>uxrce_dds_client status</code></td><td>Ver a ponte com o ROS 2</td></tr>
+</table>
+<p>De fora do container: <code>docker exec uav /opt/px4-gazebo/bin/px4-commander status</code>. Vale para os demais, com o prefixo <code>px4-</code>.</p>
+
+<h2>Ambiente em Docker</h2>
+<p class="nota">Vem da <a href="../lessons/0002-o-nosso-dockerfile.html">lição 2</a>. Rode na raiz do projeto.</p>
+<table>
+<tr><th>Comando</th><th>Para quê</th></tr>
+<tr><td><code>docker compose up -d</code></td><td>Subir</td></tr>
+<tr><td><code>HEADLESS=1 docker compose up -d</code></td><td>Subir sem janela</td></tr>
+<tr><td><code>docker compose exec sim px4-commander takeoff</code></td><td>Falar com o PX4 de fora</td></tr>
+<tr><td><code>docker compose logs -f sim</code></td><td>Acompanhar o PX4</td></tr>
+<tr><td><code>docker compose down</code></td><td>Encerrar e descartar</td></tr>
+</table>
+
+<h2>Eixos</h2>
+<table>
+<tr><th></th><th>Mundo</th><th>Corpo</th></tr>
+<tr><td>PX4</td><td>NED: norte, leste, baixo</td><td>FRD: frente, direita, baixo</td></tr>
+<tr><td>ROS 2</td><td>ENU: leste, norte, cima</td><td>FLU: frente, esquerda, cima</td></tr>
+</table>
+<p class="nota">Fonte: <a href="https://docs.px4.io/main/en/ros2/user_guide">PX4 ROS 2 User Guide</a>. No alto, o <code>z</code> do PX4 é negativo.</p>
+<footer>Dúvidas? Pergunte ao Claude Code. Ele é seu professor neste curso.</footer>
+</main></body></html>

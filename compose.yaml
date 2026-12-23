@@ -1,0 +1,20 @@
+name: uav
+
+services:
+  sim:
+    build: docker/sim
+    image: uav/sim:1.18.0
+    stdin_open: true
+    tty: true
+    environment:
+      PX4_PARAM_NAV_DLL_ACT: 0      # sem QGC por enquanto; sai na lição do QGC
+      HEADLESS: ${HEADLESS:-}       # 1 = sem janela
+      DISPLAY: ":0"
+      QT_QPA_PLATFORM: xcb
+      LIBGL_ALWAYS_SOFTWARE: 1      # sai na lição da GPU
+    volumes:
+      - type: bind
+        source: /mnt/wslg/.X11-unix
+        target: /tmp/.X11-unix
+        read_only: true
+        bind: {create_host_path: false}
