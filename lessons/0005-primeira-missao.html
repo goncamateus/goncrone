@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>5. A primeira missão</title>
+<link rel="stylesheet" href="../assets/estilo.css"><script src="../assets/licao.js" defer></script>
+</head>
+<body><main>
+<p class="trilha">Lição 5 · Anterior: <a href="0004-a-estacao-de-solo.html">A estação de solo</a> · Consulta: <a href="../reference/mapa-do-stack.html">mapa do stack</a></p>
+<h1>A primeira missão</h1>
+<p class="lead">Escolha um lugar do mundo, desenhe uma rota no mapa e veja o drone segui-la. Depois, desligue a estação no meio do voo e descubra onde a missão realmente mora.</p>
+
+<h2>Antes: confira a proteção</h2>
+<p>A lição 4 pedia para apagar uma linha do serviço <code>sim</code>. Veja se ela ainda está lá:</p>
+<pre><code>grep NAV_DLL_ACT compose.yaml</code></pre>
+<p>Se aparecer <code>PX4_PARAM_NAV_DLL_ACT: 0</code>, apague a linha. Com ela, a queda da estação não aciona o retorno, e o drone só fica pairando. Se foi isso que você viu na lição 4, está explicado.</p>
+
+<h2>Escolha o lugar</h2>
+<p>O PX4 lê o ponto de partida de três variáveis. No serviço <code>sim</code>, dentro de <code>environment</code>, acrescente:</p>
+<pre><code>      PX4_HOME_LAT: ${HOME_LAT:-47.397971}
+      PX4_HOME_LON: ${HOME_LON:-8.546164}
+      PX4_HOME_ALT: ${HOME_ALT:-0}</code></pre>
+<p>O valor depois de <code>:-</code> é o padrão, Zurique. O seu lugar vai em um arquivo <code>.env</code>, na raiz, que o compose lê sozinho. Exemplo com o Parque Ibirapuera, em São Paulo:</p>
+<pre><code>HOME_LAT=-23.5874
+HOME_LON=-46.6576
+HOME_ALT=759</code></pre>
+<p>Troque pelo lugar que quiser. Para obter as coordenadas, clique com o botão direito no Google Maps. A altitude é em metros <strong>acima do nível do mar</strong>. Se não souber, comece com 0: na próxima etapa o QGroundControl mostra o valor para você corrigir.</p>
+<pre><code>docker compose up -d</code></pre>
+<div class="aviso"><strong>O que muda e o que não muda.</strong> O GPS simulado passa a informar esse lugar, e o mapa do QGroundControl o acompanha. O cenário do Gazebo continua o mesmo chão cinza: prédios e árvores não existem para o drone.</div>
+
+<h2>Planeje</h2>
+<ol>
+<li>Clique no ícone <strong>Q</strong>, no canto superior esquerdo, e em <strong>Plan</strong>.</li>
+<li><strong>Clique no mapa, sobre o drone</strong>, para marcar o ponto de partida previsto. As ferramentas só se habilitam depois disso. À direita aparece <em>Altitude (AMSL)</em>: é o valor para o <code>HOME_ALT</code>.</li>
+<li>Clique em <strong>Takeoff</strong>, à esquerda. A altitude padrão é 50 m, contada a partir do ponto de partida.</li>
+<li>Clique em <strong>Waypoint</strong> e depois em três pontos do mapa, a até uns 100 m um do outro.</li>
+<li>Clique em <strong>Return</strong>. O drone volta e pousa no fim.</li>
+<li>O gráfico embaixo compara a altura do voo (laranja) com o terreno (verde). Confira se a rota passa por cima.</li>
+<li>Clique em <strong>Upload</strong>.</li>
+</ol>
+
+<h3>Confira que ela chegou</h3>
+<pre><code>docker compose exec sim px4-listener mission</code></pre>
+<p>Com três waypoints, o campo <code>count</code> vale <strong>5</strong>: decolagem, três pontos e retorno. A missão saiu do QGroundControl e está guardada no PX4. O envio seguiu o <a href="https://mavlink.io/en/services/mission.html">Mission Protocol</a>, um daqueles subprotocolos do MAVLink de que falamos.</p>
+
+<h2>Voe</h2>
+<ol>
+<li>Clique em <strong>Q</strong> e em <strong>Fly</strong>.</li>
+<li><strong>Segure</strong> o botão <strong>Start Mission</strong>, no topo, por dois segundos.</li>
+</ol>
+<p>O modo muda de <code>Hold</code> para <code>Mission</code>. O traço vermelho no mapa é o caminho já percorrido. Durante o voo, veja o progresso pelo lado do PX4:</p>
+<pre><code>docker compose exec sim px4-listener mission_result</code></pre>
+<p><code>seq_current</code> é o item em execução, contado a partir de 0. Repita algumas vezes e veja-o avançar.</p>
+<p class="nota">A bateria simulada cai depressa até 50% e para aí. É assim que o simulador vem configurado.</p>
+<p>Espere o pouso. No aviso <em>Flight Plan complete</em>, escolha <strong>Leave plan on vehicle</strong>: vamos usá-la de novo.</p>
+<p><strong>Esta é a meta que você definiu no começo do curso</strong>: uma missão planejada no QGroundControl e executada no Gazebo, no lugar do mundo que você escolheu.</p>
+
+<h2>Onde a missão mora?</h2>
+<p>Na lição 4, sem a estação, o PX4 abandonou o que fazia e voltou para casa. Vamos pedir que ele ignore a perda da estação <em>durante missões</em>:</p>
+<pre><code>docker compose exec sim px4-param set COM_DLL_EXCEPT 1</code></pre>
+<p>Inicie a missão de novo no QGroundControl. Quando o drone estiver a caminho do primeiro ponto, dê seu palpite e desligue a estação:</p>
+<pre><code>docker compose stop qgc</code></pre>
+<p>Acompanhe por mais de 15 segundos, tempo em que antes ele já teria desistido:</p>
+<pre><code>docker compose exec sim px4-listener mission_result
+docker compose exec sim px4-commander status</code></pre>
+<details><summary>Resposta</summary>
+<p>A missão segue até o fim, sem estação nenhuma. O QGroundControl foi necessário para planejar, enviar e dar a partida. Depois disso, a rota está na memória do autopiloto, e é ele quem voa.</p>
+<p>É assim que um drone real cumpre missões além do alcance do rádio. Escolher entre <em>voltar</em> e <em>continuar</em> é uma decisão de segurança de cada operação, não um detalhe técnico.</p></details>
+<pre><code>docker compose start qgc</code></pre>
+<p class="nota">A mudança do parâmetro some no próximo <code>docker compose down</code>.</p>
+
+<h2>Versione</h2>
+<p>O <code>.env</code> guarda uma escolha sua, não a definição do ambiente. Uma prática comum é ignorá-lo e versionar um exemplo:</p>
+<pre><code>cp .env .env.example && echo .env >> .gitignore
+git add . && git commit -m "Local de decolagem configurável e primeira missão"</code></pre>
+
+<h2>Teste a memória</h2>
+<div class="quiz" data-quiz='[
+{"p":"Depois do Upload, onde está a missão que será voada?","o":["Na memória do próprio PX4","No volume criado pelo QGC","No mundo aberto no Gazebo"],"c":0,"e":"O QGC mantém uma cópia para exibir, mas quem executa usa a que está no PX4."},
+{"p":"O takeoff está em 50 m e o HOME_ALT em 759. Qual altitude o drone atinge?","o":["50 metros acima do mar","809 metros acima do mar","709 metros acima do mar"],"c":1,"e":"A altitude da missão é relativa ao ponto de partida: 759 + 50."},
+{"p":"No mapa a rota cruza um prédio de 80 m. O que ocorre na simulação?","o":["Bate no prédio e cai","Desvia do prédio e segue","Atravessa, pois ele não existe"],"c":2,"e":"O prédio está só na imagem do mapa. No mundo real a mesma missão seria uma colisão: o PX4 segue a rota que recebe."},
+{"p":"Sem heartbeat por 10 s e sem exceções, o que o PX4 faz?","o":["Paira um pouco e retorna","Desliga os motores na hora","Continua a rota até acabar"],"c":0,"e":"São 5 s em Hold e depois RTL, como na lição 4."}
+]'></div>
+
+<h2>Leitura recomendada</h2>
+<p><a href="https://docs.px4.io/main/en/flying/missions">PX4: Missions</a>. É curta. Preste atenção em “Mission Feasibility Checks”: o que o PX4 verifica antes de aceitar uma rota, e o que ele não verifica.</p>
+
+<h2>Traga para a conversa</h2>
+<p>Volte ao Claude Code e conte: que lugar você escolheu, qual foi seu palpite ao desligar a estação no meio da missão e o que aconteceu. E responda sem consultar: quem planejou, quem guardou e quem executou a rota?</p>
+<footer>Próxima: o ROS 2 entra em cena, e o drone vira um conjunto de tópicos. · Testado em 23/12/2026 com QGroundControl v5.1.5 e PX4 v1.18.0.</footer>
+</main></body></html>

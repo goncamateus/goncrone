@@ -44,3 +44,10 @@
 - QGC parado à força deixa trava em `/tmp` e não volta ("second instance", porque é sempre PID 1). Resolvido com `tmpfs: /tmp`.
 - No QGC, a confirmação do Takeoff exige segurar o botão; clique simples não age.
 - Lição 4 entregue em 2026-12-23, testada (takeoff pela interface, failsafe e reconexão). Imagem `uav/qgc:5.1.5` já no cache.
+
+## Cuidado ao testar
+- NUNCA testar com o projeto compose `uav`: é o do usuário. Usar sempre `docker compose -p uavteste` e `down -v` só nele. Em 2026-12-23 um `down -v` meu apagou o volume `uav_qgc` do usuário (preferências e cache de mapas do QGC).
+- O compose do usuário ainda tinha `PX4_PARAM_NAV_DLL_ACT: 0` depois da lição 4: o failsafe dele não deve ter agido. Conferir.
+
+- Lição 5 entregue em 2026-12-23, testada pela interface (Ibirapuera, 470 m, pouso em casa; missão continua sem QGC com `COM_DLL_EXCEPT=1`). Ela já cobre `HOME_*`; o item 8 da rota fica com mundos e terreno.
+- Próxima, item 6: ROS 2. O Agent pode usar `network_mode: service:sim` (porta 8888 no localhost).
