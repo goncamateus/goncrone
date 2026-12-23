@@ -7,13 +7,15 @@ services:
     stdin_open: true
     tty: true
     environment:
-      PX4_PARAM_NAV_DLL_ACT: 0      # sem QGC por enquanto; sai na lição do QGC
       HEADLESS: ${HEADLESS:-}       # 1 = sem janela
       DISPLAY: ":0"
       QT_QPA_PLATFORM: xcb
       GALLIUM_DRIVER: d3d12
       MESA_D3D12_DEFAULT_ADAPTER_NAME: NVIDIA
       LD_LIBRARY_PATH: /usr/lib/wsl/lib
+      PX4_HOME_LAT: ${HOME_LAT:-47.397971}
+      PX4_HOME_LON: ${HOME_LON:-8.546164}
+      PX4_HOME_ALT: ${HOME_ALT:-0}
     devices:
       - /dev/dxg
     volumes:
