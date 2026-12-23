@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>2. O nosso Dockerfile</title>
+<link rel="stylesheet" href="../assets/estilo.css"><script src="../assets/licao.js" defer></script>
+</head>
+<body><main>
+<p class="trilha">Lição 2 · Anterior: <a href="0001-quem-pilota-o-drone.html">Quem pilota o drone?</a> · Consulta: <a href="../reference/mapa-do-stack.html">mapa do stack</a></p>
+<h1>O nosso Dockerfile</h1>
+<p class="lead">Você vai trocar a imagem oficial por uma sua, com PX4 e Gazebo, versionada em Git. No fim, vai quebrá-la de propósito e explicar o erro.</p>
+
+<h2>Um ajuste antes: sensores, não estado</h2>
+<p>Você disse que o Gazebo envia o estado do drone. Ele envia <strong>leituras de sensores</strong>: GPS, barômetro, IMU, bússola. O PX4 as combina em um filtro chamado <a href="https://docs.px4.io/main/en/advanced_config/tuning_the_ecl_ekf">EKF2</a> e <em>estima</em> onde está. Na volta, manda ao Gazebo a <strong>velocidade de cada motor</strong>.</p>
+<p>A diferença importa porque, no drone real, ninguém informa a posição verdadeira. No fim da prática você vai ver a estimativa e a verdade lado a lado.</p>
+
+<h2>De onde vem o PX4?</h2>
+<div class="rolagem"><table>
+<tr><th>Opção</th><th>Vantagem</th><th>Custo</th></tr>
+<tr><td>Compilar do código-fonte</td><td>Permite alterar o PX4</td><td>Build longo e imagem grande</td></tr>
+<tr><td>Instalar o pacote <code>.deb</code></td><td>Dependências automáticas</td><td>A documentação o cita, mas ele não está na página da v1.18.0</td></tr>
+<tr><td><strong>Copiar da imagem oficial</strong></td><td>Binário pronto e versão exata</td><td>Nós listamos as dependências</td></tr>
+</table></div>
+<p>Ficamos com a terceira. Não vamos alterar o PX4, e assim o resto da imagem continua sob nosso controle.</p>
+
+<h2>Escreva o Dockerfile</h2>
+<p>Crie o repositório e a pasta:</p>
+<pre><code>cd ~/goncrone && git init && mkdir -p docker/sim</code></pre>
+<p>Monte <code>docker/sim/Dockerfile</code> juntando os cinco blocos, nesta ordem.</p>
+
+<h3>Bloco 1: a origem do PX4</h3>
+<pre><code># syntax=docker/dockerfile:1
+
+# Estágio 1: o PX4 já compilado, da imagem oficial v1.18.0
+FROM px4io/px4-sitl-gazebo:v1.18.0@sha256:3b8c020d54dc23f508e90ba39566611a2606138aface2a6404991648382e1a52 AS px4</code></pre>
+<p>Este estágio só fornece arquivos. A tag diz a versão a quem lê; o <code>sha256</code> garante o conteúdo, porque uma <a href="https://docs.docker.com/build/building/best-practices/">tag pode passar a apontar para outra imagem</a>.</p>
+
+<h3>Bloco 2: base e repositório do Gazebo</h3>
+<pre><code># Estágio 2: a nossa imagem
+FROM ubuntu:24.04
+
+# Repositório do Gazebo: chave e endereço
+ADD --chmod=644 --checksum=sha256:15d0300460e0c9c0efb21fa9770c0bf228988a07d71c4fac985c2161954a25a4 \
+    https://packages.osrfoundation.org/gazebo.gpg /usr/share/keyrings/gazebo.gpg
+RUN echo "deb [signed-by=/usr/share/keyrings/gazebo.gpg] http://packages.osrfoundation.org/gazebo/ubuntu-stable noble main" \
+    &gt; /etc/apt/sources.list.d/gazebo.list</code></pre>
+<p>A base é Ubuntu 24.04 porque o binário do PX4 foi compilado nela. O Gazebo Harmonic não vem no Ubuntu: vem do repositório da OSRF, e a chave verifica a assinatura dos pacotes. O <code>ADD</code> baixa a chave sem exigir <code>wget</code> na imagem, e o <code>--checksum</code> faz o build falhar se ela mudar.</p>
+
+<h3>Bloco 3: Gazebo e bibliotecas</h3>
+<pre><code># Gazebo Harmonic e as bibliotecas que o PX4 e seus plugins usam
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean \
+ &amp;&amp; apt-get update \
+ &amp;&amp; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      bc \
+      gz-harmonic \
+      libgstreamer-plugins-base1.0-0 \
+      libopencv-calib3d406t64 \
+      libopencv-video406t64 \
+      procps \
+ &amp;&amp; rm -rf /var/lib/apt/lists/*</code></pre>
+<p>Copiar um binário não traz as bibliotecas dele. OpenCV e GStreamer são usados pelos plugins de câmera e fluxo óptico do PX4. O <code>bc</code> e o <code>procps</code> são utilitários, para os scripts e para você inspecionar processos.</p>
+<p>Uma limitação: o PX4 está fixado, mas o Gazebo não. O <code>apt</code> instala a versão mais recente do Harmonic. No teste veio a 8.16.0, enquanto a imagem oficial traz a 8.15.0.</p>
+<p>O <code>--mount=type=cache</code> guarda os pacotes baixados fora da imagem. Se o build cair no meio, a próxima tentativa os reaproveita. O <code>rm</code> logo abaixo desliga um script do Ubuntu que apagaria esse cache.</p>
+
+<h3>Bloco 4: o PX4</h3>
+<pre><code># PX4: binário, scripts de boot, modelos, mundos e plugins
+COPY --from=px4 /opt/px4-gazebo /opt/px4-gazebo
+ENV PATH=/opt/px4-gazebo/bin:$PATH</code></pre>
+<p>É aqui que os estágios se encontram. O <code>PATH</code> permite chamar <code>px4-commander</code> e <code>px4-listener</code> de fora, sem o caminho completo.</p>
+
+<h3>Bloco 5: o que roda</h3>
+<pre><code>ENV PX4_SIM_MODEL=gz_x500
+WORKDIR /root
+ENTRYPOINT ["px4-gazebo"]</code></pre>
+<p><code>gz_x500</code> é o quadricóptero da lição 1. Repare que o processo é o <code>px4-gazebo</code>, e não o <code>px4</code>. Guarde essa diferença: ela é o assunto do experimento final.</p>
+
+<details><summary>O que deixamos de fora da imagem oficial</summary>
+<p>O <a href="https://github.com/PX4/PX4-Autopilot/blob/v1.18.0/Tools/packaging/Dockerfile.gazebo">Dockerfile oficial</a> tem um entrypoint que direciona MAVLink e DDS para o host. Nós não o usamos, porque o QGroundControl e o Agent também ficarão em containers. Por enquanto o PX4 envia tudo para o próprio container, onde ninguém escuta. A lição do QGroundControl resolve isso.</p>
+<p>Também saíram os pacotes extras de GStreamer, que servem para codificar vídeo. Voltam se usarmos câmera.</p></details>
+
+<h2>Escreva o compose</h2>
+<p>O longo <code>docker run</code> da lição 1 vira <code>compose.yaml</code>, na raiz do projeto:</p>
+<pre><code>name: uav
+
+services:
+  sim:
+    build: docker/sim
+    image: uav/sim:1.18.0
+    stdin_open: true
+    tty: true
+    environment:
+      PX4_PARAM_NAV_DLL_ACT: 0      # sem QGC por enquanto; sai na lição do QGC
+      HEADLESS: ${HEADLESS:-}       # 1 = sem janela
+      DISPLAY: ":0"
+      QT_QPA_PLATFORM: xcb
+      LIBGL_ALWAYS_SOFTWARE: 1      # sai na lição da GPU
+    volumes:
+      - type: bind
+        source: /mnt/wslg/.X11-unix
+        target: /tmp/.X11-unix
+        read_only: true
+        bind: {create_host_path: false}
+</code></pre>
+<p>O PX4 transforma cada variável <code>PX4_PARAM_NOME</code> em um <code>param set</code> durante o boot. O ajuste que você digitava à mão agora está no Git, com o motivo ao lado.</p>
+
+<h2>Construa e voe</h2>
+<pre><code>docker compose build</code></pre>
+<p>São cerca de 400 MB em mais de 700 pacotes. Nesta máquina o download levou perto de 10 minutos, limitado pelo servidor do Ubuntu. Como a lição já foi testada aqui, o seu build deve aproveitar o cache e terminar em segundos. Um bloco escrito diferente refaz aquela etapa e as seguintes.</p>
+<pre><code>docker compose up -d</code></pre>
+<p>Espere o drone aparecer na janela e confira se o PX4 está pronto. O esperado é <code>Preflight check: OK</code>:</p>
+<pre><code>docker compose exec sim px4-commander check</code></pre>
+<pre><code>docker compose exec sim px4-commander takeoff</code></pre>
+
+<h3>Estimativa contra verdade</h3>
+<p>Com o drone pairando, compare o <code>z</code> das duas saídas:</p>
+<pre><code>docker compose exec sim px4-listener vehicle_local_position</code></pre>
+<pre><code>docker compose exec sim px4-listener vehicle_local_position_groundtruth</code></pre>
+<p>A primeira é o que o PX4 <em>acha</em>. A segunda é a posição real no simulador, que existe para comparação. No meu teste deram −2,21 e −2,17. Parte da diferença vem do intervalo entre os dois comandos; o resto é erro de estimativa. No drone real, só a primeira existe.</p>
+
+<h2>Quebre de propósito</h2>
+<pre><code>docker compose down</code></pre>
+<p>Agora suba o mesmo container chamando o <code>px4</code> direto, sem o <code>px4-gazebo</code>. Antes de rodar: o que você acha que vai faltar?</p>
+<pre><code>docker compose run --rm --entrypoint px4 sim</code></pre>
+<pre class="saida"><code>Starting gazebo with world: /default.sdf
+Failed to find world [/default.sdf]
+Waiting for Gazebo world...</code></pre>
+<p>Encerre com <kbd>Ctrl</kbd>+<kbd>C</kbd>. Tente explicar o caminho <code>/default.sdf</code> antes de abrir a resposta. Este comando mostra o lançador por dentro:</p>
+<pre><code>docker compose run --rm --entrypoint cat sim /opt/px4-gazebo/bin/px4-gazebo</code></pre>
+<details><summary>Resposta</summary>
+<p>O <code>px4-gazebo</code> é um script que define onde estão modelos, mundos e plugins, e só então chama o <code>px4</code>. Sem ele, a variável <code>PX4_GZ_WORLDS</code> fica vazia, e <code>$PX4_GZ_WORLDS/default.sdf</code> vira <code>/default.sdf</code>. O PX4 está inteiro, mas o Gazebo não acha o mundo.</p>
+<p>A imagem oficial repete essas variáveis em cinco linhas <code>ENV</code>, porque chama o <code>px4</code> direto. Nós usamos o lançador e dispensamos as cinco.</p></details>
+
+<h2>Versione</h2>
+<pre><code>git add . && git commit -m "PX4 e Gazebo em imagem própria"</code></pre>
+
+<h2>Teste a memória</h2>
+<div class="quiz" data-quiz='[
+{"p":"O que o Gazebo entrega ao PX4 durante o voo?","o":["As leituras dos sensores simulados","A posição verdadeira já calculada","A velocidade de cada motor"],"c":0,"e":"A posição é estimada pelo EKF2. A velocidade dos motores vai no sentido contrário."},
+{"p":"O build passou, mas o plugin de câmera não carrega. O que verificar primeiro?","o":["Se o digest mudou de valor","Se falta alguma biblioteca para ele","Se a porta está bem publicada"],"c":1,"e":"COPY traz o arquivo, não as bibliotecas de que ele depende. Listá-las é responsabilidade nossa."},
+{"p":"Por que fixar a imagem oficial também pelo sha256?","o":["Para baixar menos camadas já repetidas","Para o build rodar mais rápido","Para garantir sempre o mesmo conteúdo"],"c":2,"e":"A tag é um nome que pode mudar de alvo. O digest identifica o conteúdo."},
+{"p":"Da lição 1: qual peça planeja a missão e qual a executa?","o":["O PX4 planeja, o Gazebo executa","O QGC planeja, o PX4 executa","O QGC planeja, o Agent executa"],"c":1,"e":"O plano nasce na estação de solo, é enviado por MAVLink e fica guardado no PX4."}
+]'></div>
+
+<h2>Leitura recomendada</h2>
+<p><a href="https://github.com/PX4/PX4-Autopilot/blob/v1.18.0/Tools/packaging/Dockerfile.gazebo">O Dockerfile oficial do PX4 v1.18.0</a>. São cerca de 100 linhas. Leia ao lado do seu e justifique cada diferença.</p>
+
+<h2>Traga para a conversa</h2>
+<p>Volte ao Claude Code e responda: por que apareceu <code>/default.sdf</code>, e o que vai e volta entre Gazebo e PX4? Traga também qualquer linha do Dockerfile que você não saberia defender.</p>
+<footer>Próxima: tirar o desenho da CPU e levá-lo para a RTX 4070. · Comandos testados em 23/12/2026 com PX4 v1.18.0 e Docker 29.0.1.</footer>
+</main></body></html>
