@@ -27,3 +27,32 @@ services:
         target: /usr/lib/wsl
         read_only: true
         bind: {create_host_path: false}
+
+  qgc:
+    build: docker/qgc
+    image: uav/qgc:5.1.5
+    network_mode: service:sim       # mesmo localhost do PX4
+    tmpfs: /tmp                     # apaga a trava do QGC a cada parada
+    environment:
+      DISPLAY: ":0"
+      QT_QPA_PLATFORM: xcb
+      GALLIUM_DRIVER: d3d12
+      MESA_D3D12_DEFAULT_ADAPTER_NAME: NVIDIA
+      LD_LIBRARY_PATH: /usr/lib/wsl/lib
+    devices:
+      - /dev/dxg
+    volumes:
+      - type: bind
+        source: /mnt/wslg/.X11-unix
+        target: /tmp/.X11-unix
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: /usr/lib/wsl
+        target: /usr/lib/wsl
+        read_only: true
+        bind: {create_host_path: false}
+      - qgc:/home/piloto            # ajustes, planos e mapas baixados
+
+volumes:
+  qgc:
