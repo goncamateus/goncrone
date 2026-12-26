@@ -80,3 +80,4 @@
 - Para testes em paralelo: uma cópia do projeto por `-p uavtesteN`, com sub-rede, `UXRCE_DDS_AG_IP` e porta 8000 próprias. Quatro simulações juntas rodam bem nesta máquina.
 - Próximas opções: mapa que também apaga; câmera de profundidade ou lidar 3D; ver o mapa no RViz ou Foxglove; missão final.
 - Linux com Wayland: o socket do Xwayland é `srwxrwxr-x 1000:1000`, e o QGC (`piloto`, uid 1001) levava `Permission denied`, com a mensagem enganosa do Qt sobre `xcb-cursor0`. Corrigido com `group_add` em `compose.linux.yaml`. Janelas do QGC e do Gazebo testadas, na GPU.
+- Lição 11 concluída em 2026-12-26. No `voo.py`, o usuário corrigiu a ordem da proteção do enlace; `ve()` ainda roda antes da checagem do lidar mudo. É o passo 1 da lição 12.

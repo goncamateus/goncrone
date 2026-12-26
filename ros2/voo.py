@@ -106,6 +106,13 @@ class Voo(Node):
             return
         # 1. Prova de vida e alvo, em todo ciclo
         self.ciclos_sem_lidar += 1
+        self.ciclos += 1
+        self.ciclos_sem_pos += 1
+
+        if self.ciclos_sem_pos > 10:
+            self.get_logger().error("Enlace mudo, saindo")
+            raise SystemExit
+
         self.modo.publish(OffboardControlMode(position=True))
         self.ve()
         alvo = enu_para_ned(*self.rota[self.atual])
@@ -121,12 +128,6 @@ class Voo(Node):
                 yawspeed=NAN,
             )
         )
-        self.ciclos += 1
-        self.ciclos_sem_pos += 1
-
-        if self.ciclos_sem_pos > 10:
-            self.get_logger().error("Enlace mudo, saindo")
-            raise SystemExit
 
         # 2. Pede o comando, até o PX4 aceitar
         offboard = self.status.nav_state == VehicleStatus.NAVIGATION_STATE_OFFBOARD
