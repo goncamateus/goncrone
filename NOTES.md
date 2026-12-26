@@ -1,5 +1,15 @@
 # Notas
 
+## RETOMAR AQUI (escrito em 2026-12-26, no Mac)
+O usuário trocou para um computador com GPU, porque o Mac fica pesado. Lições 1 a 10 concluídas. Apague esta seção quando a lição 11 for entregue.
+
+1. Descobrir a máquina (WSL2 ou Linux com NVIDIA) e conferir o `.env`: ele não vai para o Git. Guia em `reference/maquinas.html`.
+2. Subir com `docker compose up -d --build --remove-orphans`. As redes `voo` e `bordo` e o serviço `enlace` são novos e só foram testados no Mac. Conferir com `docker compose exec sim px4-uxrce_dds_client status`: deve dizer `Running, connected`, Agent IP 10.41.0.10.
+3. Preparar a lição 11, percepção: um sensor de distância no drone, para o ROS 2 ver o muro no lugar do mapa fixo de `ros2/planejador.py`. Nada foi pesquisado nem testado ainda. A decidir com teste: qual modelo do PX4 com lidar ou câmera de profundidade roda bem com a GPU, e como levar o dado do Gazebo ao ROS 2, que agora está em outra rede (`bordo`).
+4. Ideias a retomar na lição: leitura velha de obstáculo é palpite (regra da idade, lição 10); o failsafe é temporário e o modo pedido fica guardado (cobrar de novo, ver registro 0011).
+5. O `voo.py` dele conta ciclos sem posição (mais de 10, a 10 Hz). Se a frequência do timer mudar, esse limite muda junto.
+6. Testar sempre com `-p uavteste`. Se o projeto dele estiver no ar, trocar também as portas e a sub-rede 10.41.0.0/24.
+
 ## Preferências
 - Lições em português, sessões de 1 a 2 h (cabe uma lição e prática longa no terminal).
 - Quer entender os Dockerfiles, não só executá-los. Já é confortável com Docker: não explicar camadas ou volumes; explicar decisões (base, rede, GPU, display, entrypoint).
