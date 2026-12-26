@@ -19,6 +19,9 @@ services:
       PX4_HOME_LAT: ${HOME_LAT:-47.397971}
       PX4_HOME_LON: ${HOME_LON:-8.546164}
       PX4_HOME_ALT: ${HOME_ALT:-0}
+      PX4_PARAM_UXRCE_DDS_AG_IP: 170459146 # 10.41.0.10, o enlace, como inteiro
+    networks:
+      - voo
 
   qgc:
     build:
@@ -37,15 +40,28 @@ services:
       context: docker/ros2
       dockerfile: ${DOCKERFILE:-Dockerfile}
     image: uav/ros2:jazzy
-    network_mode: service:sim
+    networks:
+      - bordo
     command: MicroXRCEAgent udp4 -p 8888
 
   ros2:
     image: uav/ros2:jazzy
-    network_mode: service:sim
+    networks:
+      - bordo
     volumes:
       - ./ros2:/ws
     command: sleep infinity
+
+  # O único caminho entre o PX4 e o ROS 2. Imagem do controle: só precisa de Python
+  enlace:
+    image: uav/controle
+    networks:
+      voo:
+        ipv4_address: 10.41.0.10
+      bordo:
+    volumes:
+      - ./enlace:/app:ro
+    command: python3 -u enlace.py
 
   controle:
     build:
@@ -55,6 +71,13 @@ services:
     network_mode: service:sim
     volumes:
       - ./controle:/app:ro
+
+networks:
+  voo: # a placa de voo
+    ipam:
+      config:
+        - subnet: 10.41.0.0/24
+  bordo: # o computador com ROS 2
 
 volumes:
   qgc:

@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>10. Quando o enlace some</title>
+<link rel="stylesheet" href="../assets/estilo.css"><script src="../assets/licao.js" defer></script>
+</head>
+<body><main>
+<p class="trilha">Lição 10 · Anterior: <a href="0009-o-piloto-sempre-ganha.html">O piloto sempre ganha</a> · Consulta: <a href="../reference/mapa-do-stack.html">mapa do stack</a></p>
+<h1>Quando o enlace some</h1>
+<p class="lead">Até aqui, PX4 e ROS 2 dividiam o mesmo <code>localhost</code>. No drone real são dois computadores. Hoje você os separa, estraga a ligação de propósito e corrige uma falha perigosa que já está no seu <code>voo.py</code>.</p>
+<figure><mapa-stack foco="agent,px4"></mapa-stack><figcaption>O fio entre o PX4 e o Agent é o que vai falhar hoje.</figcaption></figure>
+
+<h2>Duas redes e uma ponte</h2>
+<p>O <code>compose.yaml</code> já está pronto. Leia-o procurando estas peças:</p>
+<table>
+<tr><th>Rede</th><th>Quem está nela</th><th>No drone real</th></tr>
+<tr><td><code>voo</code></td><td><code>sim</code>, com o QGC e o controle</td><td>A placa de voo</td></tr>
+<tr><td><code>bordo</code></td><td><code>agent</code> e <code>ros2</code></td><td>O computador de bordo</td></tr>
+<tr><td>as duas</td><td><code>enlace</code></td><td>O cabo, ou o rádio</td></tr>
+</table>
+<p>O <code>enlace/enlace.py</code> repassa cada pacote UDP de um lado ao outro. A função <code>repassa</code>, no começo do arquivo, é onde ele atrasa, perde ou corta.</p>
+<p>O PX4 agora precisa saber onde está o Agent. É um parâmetro, <a href="https://docs.px4.io/main/en/middleware/uxrce_dds"><code>UXRCE_DDS_AG_IP</code></a>, e você também o ajustaria em um drone com Ethernet. Como o PX4 não tem parâmetro de texto, o IP vai como um número inteiro:</p>
+<pre class="saida"><code>10.41.0.10  →  10·2²⁴ + 41·2¹⁶ + 0·2⁸ + 10  =  170459146</code></pre>
+
+<h2>Suba e confira</h2>
+<pre><code>docker compose up -d --remove-orphans
+docker compose exec sim px4-uxrce_dds_client status</code></pre>
+<pre class="saida"><code>Running, connected
+Agent IP:            10.41.0.10</code></pre>
+<p>Deixe a página do controle <strong>fechada</strong>: hoje queremos ver o PX4 sem piloto. Com o QGroundControl pronto para voar, abra dois terminais. O primeiro é o do nó:</p>
+<pre><code>docker compose exec ros2 /ros_entrypoint.sh bash</code></pre>
+<p>Nele, <code>python3 voo.py</code> inicia cada voo. No segundo terminal você mexe no enlace.</p>
+
+<h2>Três defeitos, três palpites</h2>
+<p>Anote o palpite antes de cada voo: o drone <strong>termina a rota</strong>, <strong>termina mais devagar</strong> ou <strong>desiste</strong>? Espere o pouso entre um voo e outro.</p>
+<h3>1. Atraso de 300 ms em cada sentido</h3>
+<pre><code>docker compose exec enlace python3 enlace.py atraso=300</code></pre>
+<details><summary>Resposta</summary><p>Termina, bem mais devagar: aqui foram 56 s em vez de 36 s. O drone não balança, porque quem o estabiliza é o PX4, que está do lado certo do fio. Mas a sua rota tem 61 pontos, e em cada um o nó espera saber que chegou para só então mandar o próximo.</p></details>
+<h3>2. Três em cada dez pacotes perdidos</h3>
+<pre><code>docker compose exec enlace python3 enlace.py atraso=0 perda=30</code></pre>
+<details><summary>Resposta</summary><p>Também continua, um pouco mais lento. A prova de vida sai 10 vezes por segundo, e o PX4 só desiste após <a href="https://docs.px4.io/main/en/flight_modes/offboard#COM_OF_LOSS_T">1 segundo de silêncio</a>. Seriam precisas umas dez perdas seguidas: 0,3¹⁰, quase nunca.</p></details>
+<h3>3. Silêncio de 10 segundos</h3>
+<p>Primeiro limpe o enlace. Depois inicie o voo e, com o drone no meio da rota, corte:</p>
+<pre><code>docker compose exec enlace python3 enlace.py atraso=0 perda=0</code></pre>
+<pre><code>docker compose exec enlace python3 enlace.py corte=10</code></pre>
+<p>Olhe o modo de voo no QGroundControl <strong>por uns 30 segundos</strong>, e não só no começo.</p>
+<details><summary>Resposta</summary>
+<p>Em cerca de 2 s, <strong>Return</strong>, como você já esperava. O susto vem depois: quando o enlace volta, o drone larga o retorno e <strong>retoma a rota sozinho</strong>. No meu teste, isso ocorreu 18 segundos após a queda.</p>
+<p>O failsafe é temporário. O PX4 guarda o modo que foi <em>pedido</em>, e o último pedido foi Offboard. O seu nó ficou o tempo todo enviando alvos no vazio; assim que eles voltam a chegar, a condição do failsafe acaba.</p></details>
+
+<h2>Conserte o nó</h2>
+<p>O passo 3 do <code>ciclo</code> devia perceber que perdeu o comando. Não percebe, porque lê <code>self.status</code>, e com o enlace mudo esse valor é uma <strong>foto antiga</strong>: continua dizendo “Offboard, armado”. Falta ao nó perguntar <em>há quanto tempo</em> ele não ouve o drone.</p>
+<p><strong>Escreva isso em <code>ros2/voo.py</code></strong>: se o nó está no comando e não recebe posição há mais de 1 segundo, ele avisa e sai. São três pontos do código: <code>__init__</code>, <code>recebe_pos</code> e <code>ciclo</code>.</p>
+<details><summary>Dica 1: onde verificar</summary><p>No <code>ciclo</code>, <strong>antes</strong> de publicar a prova de vida. É ela que mantém o Offboard vivo.</p></details>
+<details><summary>Dica 2: que relógio usar</summary><p>Pelo motivo da <a href="0007-seu-codigo-no-comando.html">lição 7</a>, um que nunca volta: <code>time.monotonic()</code>.</p></details>
+<details><summary>Resposta</summary>
+<pre><code>import time                                  # no topo
+
+        self.visto = 0.0                     # em __init__
+
+        self.visto = time.monotonic()        # em recebe_pos
+
+        # em ciclo, logo antes do passo 1
+        if self.no_comando and time.monotonic() - self.visto > 1.0:
+            self.get_logger().error("enlace mudo, saindo")
+            raise SystemExit</code></pre></details>
+<p>Repita o experimento 3. O nó deve escrever a mensagem e sair, e o drone deve ir até o pouso, mesmo depois de o enlace voltar.</p>
+<p class="aviso">A regra vale para qualquer dado que venha de fora: <strong>um valor sem idade é um palpite</strong>. Posição, obstáculo, bateria: antes de usar, pergunte quando chegou.</p>
+
+<h2>Onde pôr o ROS 2</h2>
+<p>Os experimentos respondem a uma decisão de projeto. O computador com o seu código deve voar <strong>dentro</strong> do drone, ligado ao PX4 por <a href="https://docs.px4.io/main/en/companion_computer/">serial ou Ethernet</a>. O que vai pelo rádio, sujeito a cortes, é a supervisão: QGroundControl e piloto, que têm failsafes próprios. Um planejador em um notebook no chão, por Wi-Fi, faria cada falha do Wi-Fi virar um failsafe em voo.</p>
+
+<h2>Versione</h2>
+<pre><code>git add . && git commit -m "PX4 e ROS 2 em redes separadas"</code></pre>
+
+<h2>Teste a memória</h2>
+<div class="quiz" data-quiz='[
+{"p":"O enlace volta durante o Return, e o nó antigo ainda publica. O que ocorre?","o":["O Return segue até pousar","O drone retoma o Offboard","O PX4 desarma os motores"],"c":1,"e":"O modo pedido ainda é Offboard, e a condição do failsafe acabou."},
+{"p":"Com 300 ms de atraso, por que o drone continua estável?","o":["O Agent corrige o atraso","O nó prevê a posição","O PX4 estabiliza a bordo"],"c":2,"e":"O controle rápido não passa pelo enlace. Só os alvos passam."},
+{"p":"Position, sem código rodando. A página do controle fecha. Que sinal sumiu?","o":["O MANUAL_CONTROL do piloto","O HEARTBEAT da estação","O offboard_control_mode do nó"],"c":0,"e":"A ponte envia sticks. O heartbeat é do QGroundControl, que segue aberto."},
+{"p":"Na lição 8, por que o PX4 não desviava dos muros sozinho?","o":["O muro ficava muito perto","Só o planejador tinha mapa","O Offboard desliga os sensores"],"c":1,"e":"O PX4 segue o alvo. Quem conhecia os muros era o seu código."}
+]'></div>
+
+<h2>Leitura recomendada</h2>
+<p><a href="https://docs.px4.io/main/en/companion_computer/pixhawk_companion">PX4: Using a Companion Computer with Pixhawk Controllers</a>. Mostra a ligação física, Ethernet ou a porta <code>TELEM2</code>, que ocupa o lugar do nosso <code>enlace</code>.</p>
+
+<h2>Traga para a conversa</h2>
+<p>Volte ao Claude Code com o seu conserto e qualquer dúvida. E responda sem consultar: por que sair do nó é mais seguro do que esperar o enlace voltar e continuar?</p>
+<footer>Testado em 26/12/2026 com PX4 v1.18.0, em um Mac. Os tempos variam em outra máquina.</footer>
+</main></body></html>

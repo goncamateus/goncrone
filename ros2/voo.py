@@ -27,6 +27,7 @@ class Voo(Node):
         self.rota = planeja()
         self.atual = 0  # índice do ponto que estamos buscando
         self.ciclos = 0
+        self.ciclos_sem_pos = 0
         self.pos = None
         self.status = None
         self.no_comando = False
@@ -59,6 +60,7 @@ class Voo(Node):
 
     def recebe_pos(self, m):
         self.pos = [m.x, m.y, m.z]  # NED
+        self.ciclos_sem_pos = 0
 
     def recebe_status(self, m):
         self.status = m
@@ -79,6 +81,11 @@ class Voo(Node):
             )
         )
         self.ciclos += 1
+        self.ciclos_sem_pos += 1
+
+        if self.ciclos_sem_pos > 10:
+            self.get_logger().error("Enlace mudo, saindo")
+            raise SystemExit
 
         # 2. Pede o comando, até o PX4 aceitar
         offboard = self.status.nav_state == VehicleStatus.NAVIGATION_STATE_OFFBOARD
