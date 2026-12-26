@@ -16,6 +16,8 @@
   Veículos, mundos e local de decolagem. Usar para: configurar a cena.
 - [PX4: uXRCE-DDS](https://docs.px4.io/main/en/middleware/uxrce_dds) e [ROS 2 User Guide](https://docs.px4.io/main/en/ros2/user_guide)
   Client, Agent, mensagens e eixos. Usar para: tudo entre PX4 e ROS 2.
+- [PX4: Offboard Mode](https://docs.px4.io/main/en/flight_modes/offboard)
+  Regras do controle externo: prova de vida, alvos aceitos e failsafe. Usar para: qualquer nó que comande o drone.
 - [PX4: MAVLink Messaging](https://docs.px4.io/main/en/mavlink/) e [MAVLink Guide](https://mavlink.io/en/)
   O protocolo e seu uso no PX4. Usar para: mensagens, comandos e o [Mission Protocol](https://mavlink.io/en/services/mission.html).
 - [PX4: Missions](https://docs.px4.io/main/en/flying/missions) e [QGroundControl Guide](https://docs.qgroundcontrol.com/master/en/)

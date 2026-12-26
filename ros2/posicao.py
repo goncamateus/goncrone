@@ -11,11 +11,11 @@ class Posicao(Node):
         self.create_subscription(
             VehicleLocalPosition,
             '/fmu/out/vehicle_local_position_v1',
-            self.recebe,
+            self.processa_mensagem,
             qos_profile_sensor_data)          # PX4 publica em best effort
 
-    def recebe(self, message):
-        leste, norte, cima = message.y, message.x, -message.z
+    def processa_mensagem(self, mensagem):
+        leste, norte, cima = mensagem.y, mensagem.x, -mensagem.z
         self.get_logger().info(
             f'leste {leste:6.1f}  norte {norte:6.1f}  cima {cima:6.1f}',
             throttle_duration_sec=1.0)

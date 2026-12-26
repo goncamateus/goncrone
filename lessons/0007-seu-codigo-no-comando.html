@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>7. Seu código no comando</title>
+<link rel="stylesheet" href="../assets/estilo.css"><script src="../assets/licao.js" defer></script>
+</head>
+<body><main>
+<p class="trilha">Lição 7 · Anterior: <a href="0006-o-drone-em-topicos.html">O drone em tópicos</a> · Consulta: <a href="../reference/mapa-do-stack.html">mapa do stack</a></p>
+<h1>Seu código no comando</h1>
+<p class="lead">Hoje uma função sua, <code>planeja()</code>, devolve uma lista de pontos e o drone voa por eles. É o encaixe onde entrarão os seus algoritmos de rota.</p>
+<figure><mapa-stack foco="ros2,agent,px4"></mapa-stack><figcaption>O mesmo elo da lição 6, agora também no sentido contrário.</figcaption></figure>
+
+<h2>Quem obedece a quem</h2>
+<p>Na missão, o PX4 guardava o plano inteiro. No modo <strong>Offboard</strong> ele não guarda nada: segue o alvo que chega de fora, agora. O PX4 continua estabilizando e girando os motores; você decide <em>para onde</em>.</p>
+<p>Por isso ele exige uma <a href="https://docs.px4.io/main/en/flight_modes/offboard">prova de vida contínua</a>. São três tópicos:</p>
+<table>
+<tr><th>Tópico em <code>/fmu/in/</code></th><th>O que diz</th></tr>
+<tr><td><code>offboard_control_mode</code></td><td>“Estou vivo, e controlo a posição.” Sem ele por mais de 1 s, failsafe.</td></tr>
+<tr><td><code>trajectory_setpoint</code></td><td>“Vá para este ponto”, em NED.</td></tr>
+<tr><td><code>vehicle_command</code></td><td>Pedidos avulsos: entrar em Offboard, armar, pousar.</td></tr>
+</table>
+<p>A prova de vida precisa começar <strong>antes</strong> de pedir o modo. Senão, o PX4 recusa.</p>
+
+<h2>Escreva o nó</h2>
+<p>Crie <code>ros2/voo.py</code>. Leia o método <code>ciclo</code> com calma: os quatro passos numerados são a lição inteira.</p>
+<pre><code>import math
+import rclpy
+from rclpy.clock import Clock, ClockType
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from px4_msgs.msg import (OffboardControlMode, TrajectorySetpoint,
+                          VehicleCommand, VehicleLocalPosition, VehicleStatus)
+
+NAN = float('nan')
+
+
+def planeja():
+    """Devolve a rota: pontos (leste, norte, cima), em metros."""
+    return [(0, 0, 10), (20, 0, 10), (20, 20, 10), (0, 20, 10), (0, 0, 10)]
+
+
+def enu_para_ned(leste, norte, cima):
+    return [0.0, 0.0, 0.0]    # TODO: [norte, leste, baixo], em float
+
+
+class Voo(Node):
+    def __init__(self):
+        super().__init__('voo')
+        self.rota = planeja()
+        self.atual = 0            # índice do ponto que estamos buscando
+        self.ciclos = 0
+        self.pos = None
+        self.status = None
+        self.no_comando = False
+
+        self.modo = self.create_publisher(
+            OffboardControlMode, '/fmu/in/offboard_control_mode', 10)
+        self.alvo = self.create_publisher(
+            TrajectorySetpoint, '/fmu/in/trajectory_setpoint', 10)
+        self.comando = self.create_publisher(
+            VehicleCommand, '/fmu/in/vehicle_command', 10)
+        self.create_subscription(
+            VehicleLocalPosition, '/fmu/out/vehicle_local_position_v1',
+            self.recebe_pos, qos_profile_sensor_data)
+        self.create_subscription(
+            VehicleStatus, '/fmu/out/vehicle_status_v4',
+            self.recebe_status, qos_profile_sensor_data)
+        # 10 vezes por segundo, em um relógio que nunca volta no tempo
+        self.create_timer(0.1, self.ciclo,
+                          clock=Clock(clock_type=ClockType.STEADY_TIME))
+
+    def recebe_pos(self, m):
+        self.pos = [m.x, m.y, m.z]                  # NED
+
+    def recebe_status(self, m):
+        self.status = m
+
+    def ciclo(self):
+        if self.pos is None or self.status is None:
+            return
+        # 1. Prova de vida e alvo, em todo ciclo
+        alvo = enu_para_ned(*self.rota[self.atual])
+        self.modo.publish(OffboardControlMode(position=True))
+        self.alvo.publish(TrajectorySetpoint(
+            position=alvo, velocity=[NAN] * 3, acceleration=[NAN] * 3,
+            yaw=NAN, yawspeed=NAN))
+        self.ciclos += 1
+
+        # 2. Pede o comando, até o PX4 aceitar
+        offboard = self.status.nav_state == VehicleStatus.NAVIGATION_STATE_OFFBOARD
+        armado = self.status.arming_state == VehicleStatus.ARMING_STATE_ARMED
+        if not self.no_comando:
+            if offboard and armado:
+                self.no_comando = True
+                self.get_logger().info('no comando')
+            elif self.ciclos % 10 == 0 and self.status.pre_flight_checks_pass:
+                self.envia(VehicleCommand.VEHICLE_CMD_DO_SET_MODE, 1.0, 6.0)
+                self.envia(VehicleCommand.VEHICLE_CMD_COMPONENT_ARM_DISARM, 1.0)
+            return
+
+        # 3. Alguém assumiu? Solta o drone e sai
+        if not (offboard and armado):
+            self.get_logger().warning('perdi o comando, saindo')
+            raise SystemExit
+
+        # 4. Chegou? Próximo ponto; no fim da rota, pousa
+        if math.dist(self.pos, alvo) &lt; 1.0:
+            self.get_logger().info(f'cheguei em {self.rota[self.atual]}')
+            self.atual += 1
+            if self.atual == len(self.rota):
+                self.envia(VehicleCommand.VEHICLE_CMD_NAV_LAND)
+                self.get_logger().info('fim da rota, pousando')
+                raise SystemExit
+
+    def envia(self, comando, param1=0.0, param2=0.0):
+        self.comando.publish(VehicleCommand(
+            command=comando, param1=param1, param2=param2,
+            target_system=1, target_component=1,
+            source_system=1, source_component=1, from_external=True))
+
+
+rclpy.init()
+try:
+    rclpy.spin(Voo())
+except (KeyboardInterrupt, ExternalShutdownException, SystemExit):
+    pass</code></pre>
+<p><strong>Complete o <code>TODO</code>.</strong> É a conversão da lição 6 no sentido contrário.</p>
+<details><summary>Resposta</summary>
+<pre><code>    return [float(norte), float(leste), float(-cima)]</code></pre>
+<p>É a mesma conta: trocar os dois eixos e inverter o vertical, aplicado duas vezes, volta ao começo.</p></details>
+
+<h3>Duas linhas que evitam um dia perdido</h3>
+<p>O relógio do WSL2 pode dar saltos. No seu computador, medi um recuo de cerca de 2,4 s a cada 30 s. Minha primeira versão deste nó, igual aos exemplos comuns, caía em failsafe no meio da rota por causa disso.</p>
+<ul>
+<li><code>STEADY_TIME</code>: um timer comum do ROS 2 segue o relógio do sistema e congela quando ele volta no tempo. Este não.</li>
+<li>Nenhum <code>timestamp</code> nas mensagens: o PX4 trata o zero como <a href="https://github.com/PX4/PX4-Autopilot/blob/v1.18.0/Tools/msg/templates/ucdr/msg.h.em">“carimbe na chegada”</a>. Os exemplos preenchem com o relógio do computador, e um salto faz a mensagem parecer velha.</li>
+</ul>
+
+<h2>Voe</h2>
+<pre><code>docker compose up -d</code></pre>
+<p>Espere o QGroundControl mostrar que está pronto para voar. Abra o shell do ROS 2 e rode:</p>
+<pre><code>docker compose exec ros2 /ros_entrypoint.sh bash</code></pre>
+<pre><code>python3 voo.py</code></pre>
+<pre class="saida"><code>[voo]: no comando
+[voo]: cheguei em (0, 0, 10)
+[voo]: cheguei em (20, 0, 10)
+...
+[voo]: fim da rota, pousando</code></pre>
+<p>Um quadrado de 20 m, em uns 30 segundos. Os pontos são contados a partir de onde o PX4 iniciou, não de onde o drone está agora.</p>
+<p class="nota">Repare na pressa: o drone passou de 10 m/s entre pontos vizinhos. Um alvo distante de uma só vez pede velocidade máxima. Em um drone real, isso se ajusta antes de voar.</p>
+
+<h2>Dois experimentos</h2>
+<p>Dê o palpite antes de cada um. Entre eles, espere o pouso e rode o nó de novo.</p>
+<h3>1. Derrube a ponte, de novo</h3>
+<p>Na lição 6, o drone nem percebeu. Com ele a caminho de um ponto, em outro terminal:</p>
+<pre><code>docker compose stop agent</code></pre>
+<details><summary>Resposta</summary>
+<p>Failsafe em cerca de 1 segundo. O drone sobe para 30 m, volta e pousa. O elo é o mesmo; mudou a <strong>dependência</strong>. O PX4 só reage à perda de algo de que o modo atual precisa. Matar o nó com <kbd>Ctrl</kbd>+<kbd>C</kbd> dá no mesmo: para o PX4, os dois são silêncio.</p></details>
+<p>Depois do pouso, encerre o nó com <kbd>Ctrl</kbd>+<kbd>C</kbd> e religue:</p>
+<pre><code>docker compose start agent</code></pre>
+<h3>2. O operador assume</h3>
+<p>Com o nó voando, mude o modo de voo para <strong>Hold</strong> no QGroundControl, ou:</p>
+<pre><code>docker compose exec sim px4-commander mode auto:loiter</code></pre>
+<details><summary>Resposta</summary>
+<p>O drone para e paira, e o nó escreve <code>perdi o comando, saindo</code>. É o passo 3 do <code>ciclo</code>. Um nó que insistisse em pedir Offboard disputaria o drone com o operador. No drone real, essa saída é a sua proteção contra os seus próprios bugs.</p></details>
+
+<h2>Agora, o seu planejador</h2>
+<p>Troque o corpo de <code>planeja()</code> por uma <strong>varredura</strong>: cobrir um terreno de 30 × 30 m em faixas paralelas a cada 10 m, em zigue-zague, a 10 m de altura. É a rota de mapeamento e de agricultura. Nenhuma outra linha do nó muda.</p>
+<details><summary>Uma solução possível</summary>
+<pre><code>def planeja():
+    largura, altura, passo, cima = 30, 30, 10, 10
+    rota = []
+    for i, norte in enumerate(range(0, altura + 1, passo)):
+        faixa = [(0, norte, cima), (largura, norte, cima)]
+        rota += faixa if i % 2 == 0 else faixa[::-1]
+    return rota</code></pre></details>
+<p>Confira o desenho pelo rastro no mapa do QGroundControl.</p>
+
+<h2>Versione</h2>
+<pre><code>git add . && git commit -m "Voo em Offboard com planejador próprio"</code></pre>
+
+<h2>Teste a memória</h2>
+<div class="quiz" data-quiz='[
+{"p":"Seu planejador trava por 3 segundos calculando dentro do ciclo. O que acontece em voo?","o":["O drone espera a conta","O PX4 aciona o failsafe","O Agent repete o alvo"],"c":1,"e":"Sem prova de vida por mais de 1 s, o PX4 age. Cálculo pesado fica fora do ciclo."},
+{"p":"Quem mantém o drone estável durante o voo em Offboard?","o":["O nó escrito em ROS","O Agent ligado ao PX4","O PX4 dentro do drone"],"c":2,"e":"Você manda o destino. Estabilização e motores continuam com o PX4."},
+{"p":"Que alvo NED leva o drone a 15 m leste e 10 m acima?","o":["Posição [0, 15, -10]","Posição [15, 0, -10]","Posição [0, 15, 10]"],"c":0,"e":"NED é norte, leste, baixo. Subir é negativo."},
+{"p":"Sem estação e com a exceção ativa, por que a missão continua?","o":["O Agent guarda o plano","O PX4 guarda o plano","O QGC guarda o plano"],"c":1,"e":"É a diferença central: na missão o plano está a bordo, no Offboard ele chega aos poucos."}
+]'></div>
+
+<h2>Leitura recomendada</h2>
+<p><a href="https://docs.px4.io/main/en/flight_modes/offboard">PX4: Offboard Mode</a>. Leia os avisos do início e “ROS 2 Offboard Control”. A página também aponta a <a href="https://docs.px4.io/main/en/ros2/px4_ros2_interface_lib">PX4 ROS 2 Interface Library</a> como alternativa mais segura, um bom passo depois deste.</p>
+
+<h2>Traga para a conversa</h2>
+<p>Volte ao Claude Code com a sua varredura e qualquer dúvida. E responda sem consultar: por que derrubar o Agent agora causa failsafe, se na lição 6 não causava?</p>
+<footer>Testado em 25/12/2026 com ROS 2 Jazzy e PX4 v1.18.0.</footer>
+</main></body></html>

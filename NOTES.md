@@ -54,3 +54,6 @@
 - O repositório do usuário é público no GitHub. Nunca pedir para versionar `.env`, coordenadas ou dados pessoais; exemplos sempre com lugares públicos.
 - Lição 6 entregue em 2026-12-23, testada: 50 Hz, QoS errado avisa, queda do Agent não afeta o voo e a ponte reconecta. Build do zero: 6 min, 966 MB. Tópicos versionados têm sufixo (`_v1`, `vehicle_status_v4`).
 - Próxima: Offboard. Partir de `ros2/posicao.py` do usuário.
+- Lição 7 (Offboard) entregue em 2026-12-25, testada: quadrado, varredura, nó morto, Agent parado, operador assumindo (via `px4-commander mode auto:loiter`, não pelo botão do QGC).
+- O relógio do WSL2 do host recua ~2,4 s a cada 30 s (medido). Todo nó que comanda o PX4 usa timer `STEADY_TIME` e `timestamp` zero; sem isso, failsafe no meio da rota.
+- Próximas opções: planejador com obstáculos (A*/RRT) em mundo do Gazebo; câmera simulada; o que muda no drone real.
