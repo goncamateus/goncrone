@@ -58,6 +58,8 @@
 <tr><td><code>docker compose down</code></td><td>Encerrar e descartar</td></tr>
 </table>
 
+<p>Mudou de computador? Veja <a href="maquinas.html">o projeto em cada máquina</a>.</p>
+
 <h2>ROS 2</h2>
 <p class="nota">Vem da <a href="../lessons/0006-o-drone-em-topicos.html">lição 6</a>.</p>
 <table>
@@ -88,6 +90,16 @@
 <tr><td>A*</td><td>Menor soma: já andado + estimativa que nunca exagera</td></tr>
 <tr><td>Margem</td><td>Engorda os obstáculos; grande demais fecha passagens</td></tr>
 <tr><td>Recomeçar após batida</td><td><code>docker compose up -d --force-recreate</code></td></tr>
+</table>
+
+<h2>Piloto</h2>
+<p class="nota">Vem da <a href="../lessons/0009-o-piloto-sempre-ganha.html">lição 9</a>.</p>
+<table>
+<tr><th>Situação</th><th>O que o PX4 faz</th></tr>
+<tr><td>Stick mexido em voo automático</td><td>Passa para Position (<code>MAN_OVERRIDE_SPD</code>)</td></tr>
+<tr><td>Controle perdido</td><td>Hold por 5 s, depois Return</td></tr>
+<tr><td>Offboard perdido, com piloto</td><td>Position</td></tr>
+<tr><td>Offboard perdido, sem piloto</td><td>Return</td></tr>
 </table>
 
 <h2>Missão</h2>

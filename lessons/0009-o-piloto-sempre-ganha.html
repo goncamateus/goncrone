@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>9. O piloto sempre ganha</title>
+<link rel="stylesheet" href="../assets/estilo.css"><script src="../assets/licao.js" defer></script>
+</head>
+<body><main>
+<p class="trilha">Lição 9 · Anterior: <a href="0008-desviar-dos-muros.html">Desviar dos muros</a> · Consulta: <a href="../reference/mapa-do-stack.html">mapa do stack</a></p>
+<h1>O piloto sempre ganha</h1>
+<p class="lead">Você vai voar com um controle de videogame e tomar o drone do seu próprio código em pleno voo. É a habilidade que vem antes de qualquer teste com um drone real.</p>
+<figure><mapa-stack foco="qgc,px4"></mapa-stack><figcaption>O controle entra pelo mesmo caminho da estação de solo: MAVLink.</figcaption></figure>
+
+<h2>O caminho do polegar até o motor</h2>
+<p>O navegador lê o controle pela <a href="https://developer.mozilla.org/en-US/docs/Web/API/Gamepad_API">Gamepad API</a> e manda os sticks, 50 vezes por segundo, a uma ponte em Python. Ela os traduz para a mensagem <a href="https://mavlink.io/en/services/manual_control.html"><code>MANUAL_CONTROL</code></a>, a mesma que o QGroundControl envia com um joystick.</p>
+<p>Por que o navegador? O container não enxerga o seu controle, e o navegador enxerga em qualquer sistema: Windows, Mac ou Linux. Nada a instalar.</p>
+
+<h2>Escolha a máquina</h2>
+<p>O projeto agora sobe em WSL2, Linux ou Mac, e a escolha fica no <code>.env</code>. Siga o <a href="../reference/maquinas.html">guia por máquina</a> e volte aqui.</p>
+
+<h2>A ponte</h2>
+<p>A parte Docker já está pronta. Leia <code>docker/controle/Dockerfile</code> e o serviço <code>controle</code> no <code>compose.yaml</code>, e repare em um detalhe: a porta da página é publicada no serviço <code>sim</code>, porque é dele a rede que todos dividem.</p>
+<pre class="saida"><code>    ports:
+      - "127.0.0.1:8000:8000" # página do controle</code></pre>
+<p>O <code>127.0.0.1</code> importa: sem ele, qualquer pessoa na sua rede poderia pilotar.</p>
+<p>Este é o <code>controle/ponte.py</code>, que já está no projeto:</p>
+<pre><code>import json
+from aiohttp import web
+from pymavlink import mavutil
+
+POSITION, LAND = (3, 0), (4, 6)              # modos do PX4: principal, secundário
+PX4 = mavutil.mavlink.MAV_AUTOPILOT_PX4
+
+px4 = mavutil.mavlink_connection('udpin:127.0.0.1:14540', source_system=254)
+px4.wait_heartbeat()                         # descobre o endereço do PX4
+print('PX4 encontrado', flush=True)
+
+
+def limita(v):
+    return max(-1.0, min(1.0, v))
+
+
+def envia_sticks(esq_x, esq_y, dir_x, dir_y):
+    """Sticks de -1 a 1; no navegador, para cima é negativo."""
+    px4.mav.manual_control_send(
+        px4.target_system,
+        x=0,      # TODO frente:  -1000 a 1000
+        y=0,      # TODO direita: -1000 a 1000
+        z=500,    # TODO subir:   0 a 1000, 500 = parado
+        r=0,      # TODO girar:   -1000 a 1000
+        buttons=0)
+
+
+def comando(numero, *p):
+    p = list(p) + [0] * (7 - len(p))
+    px4.mav.command_long_send(px4.target_system, 1, numero, 0, *p)
+
+
+def executa(nome):
+    m = mavutil.mavlink
+    if nome == 'armar':
+        comando(m.MAV_CMD_DO_SET_MODE, 1, *POSITION)
+        comando(m.MAV_CMD_COMPONENT_ARM_DISARM, 1)
+    elif nome == 'position':
+        comando(m.MAV_CMD_DO_SET_MODE, 1, *POSITION)
+    elif nome == 'pousar':
+        comando(m.MAV_CMD_DO_SET_MODE, 1, *LAND)
+
+
+async def sticks(pedido):
+    ws = web.WebSocketResponse()
+    await ws.prepare(pedido)
+    async for msg in ws:                     # sem mensagem da página, silêncio
+        dados = json.loads(msg.data)
+        if dados.get('comando'):
+            executa(dados['comando'])
+        envia_sticks(*dados['eixos'])
+        while (m := px4.recv_match(blocking=False)) is not None:
+            # o QGC também manda heartbeat neste enlace
+            if m.get_type() == 'HEARTBEAT' and m.autopilot == PX4:
+                armado = m.base_mode &amp; mavutil.mavlink.MAV_MODE_FLAG_SAFETY_ARMED
+                await ws.send_json({'modo': mavutil.mode_string_v10(m),
+                                    'armado': bool(armado)})
+    return ws
+
+
+async def pagina(pedido):
+    return web.FileResponse('index.html')
+
+
+app = web.Application()
+app.add_routes([web.get('/', pagina), web.get('/sticks', sticks)])
+web.run_app(app, port=8000)</code></pre>
+<p><strong>Complete os quatro <code>TODO</code>.</strong> No padrão mais comum, o <em>mode 2</em>, o stick esquerdo sobe e gira; o direito anda. Atenção ao sinal: no navegador, empurrar para cima dá <strong>−1</strong>.</p>
+<details><summary>Resposta</summary>
+<pre><code>        x=int(-1000 * limita(dir_y)),        # frente
+        y=int(1000 * limita(dir_x)),         # direita
+        z=int(500 - 500 * limita(esq_y)),    # subir: 0 a 1000, 500 = parado
+        r=int(1000 * limita(esq_x)),         # girar</code></pre></details>
+<p>A página é o <code>controle/index.html</code>. Vale uma leitura: são umas 40 linhas de JavaScript.</p>
+
+<h2>Voe na mão</h2>
+<pre><code>docker compose up -d --build --force-recreate</code></pre>
+<p>Ligue o controle, de preferência <strong>por cabo USB</strong>, e abra <a href="http://localhost:8000">localhost:8000</a> no Chrome. Aperte um botão e confira se os números acompanham os sticks. Se nada mudar, a própria página diz o que o navegador está vendo. Deixe a página <strong>visível</strong> ao lado do QGroundControl: aba escondida para de enviar.</p>
+<ol>
+<li>Espere o PX4 ficar pronto e aperte <b>+</b> para armar.</li>
+<li>Empurre o stick esquerdo para cima, até uns 10 m, e solte. Ele paira.</li>
+<li>Stick direito para andar. “Frente” é a frente <strong>do drone</strong>, não o norte.</li>
+<li><b>−</b> para pousar.</li>
+</ol>
+<p>Em <a href="https://docs.px4.io/main/en/flight_modes_mc/position">Position</a>, soltar os sticks significa “pare e fique aí”. É o modo mais parecido com um DJI, e para onde você vai fugir quando algo der errado.</p>
+
+<h2>Três experimentos</h2>
+<p>Palpite antes de cada um.</p>
+<h3>1. O controle sai do alcance</h3>
+<p>Voando na mão, com os sticks soltos, feche a aba.</p>
+<details><summary>Resposta</summary><p>Depois de meio segundo sem sticks, o PX4 dá o controle como perdido: <strong>Hold</strong> por 5 segundos, à espera de que ele volte, e então <strong>Return</strong>. Reabra a página dentro desse prazo e veja a diferença.</p></details>
+<h3>2. Tome o drone do seu código</h3>
+<p>Com a página aberta e os sticks soltos, rode <code>python3 voo.py</code> no shell do ROS 2. No meio da rota, empurre o stick direito.</p>
+<details><summary>Resposta</summary><p>O PX4 troca Offboard por Position, o drone é seu, e o nó escreve <code>perdi o comando, saindo</code>. O PX4 procura um <a href="https://docs.px4.io/main/en/advanced_config/parameter_reference#MAN_OVERRIDE_SPD">movimento contínuo do stick</a>, não um tranco isolado, para não confundir ruído com piloto.</p></details>
+<h3>3. O nó morre, com piloto</h3>
+<p>Na lição 7, matar o nó causava um Return. Repita com a página aberta: <kbd>Ctrl</kbd>+<kbd>C</kbd> no nó, no meio da rota.</p>
+<details><summary>Resposta</summary><p>Agora ele para em <strong>Position</strong> e espera por você. O padrão para perda de Offboard é entregar ao piloto. Sem piloto, na lição 7, isso era impossível, e o PX4 caiu para o Return.</p></details>
+
+<h2>O que muda no drone real</h2>
+<table>
+<tr><th>Aqui</th><th>No drone real</th></tr>
+<tr><td>Página no navegador</td><td>Rádio controle dedicado, com menos atraso, e um interruptor de emergência que corta os motores</td></tr>
+<tr><td>PX4 no computador</td><td>PX4 na placa de voo; o ROS 2 em um computador a bordo, ligado por cabo serial</td></tr>
+<tr><td>Bateu, recrie o container</td><td>Primeiro voo do código sem hélices, depois alto e longe de tudo</td></tr>
+<tr><td>Margem de 1 m</td><td>Os seus 5 m: GPS erra metros, o vento empurra e frear leva distância</td></tr>
+</table>
+<p>O que <strong>não</strong> muda: os modos, os failsafes, os tópicos e o seu código.</p>
+
+<h2>Versione</h2>
+<pre><code>git add . && git commit -m "Controle manual por MAVLink"</code></pre>
+
+<h2>Teste a memória</h2>
+<div class="quiz" data-quiz='[
+{"p":"Por que a porta 8000 é publicada no serviço sim?","o":["O PX4 usa essa porta","A rede pertence ao sim","O QGC exige essa porta"],"c":1,"e":"Quem usa service:sim não tem rede própria, então não pode publicar portas."},
+{"p":"Em Position, você solta os dois sticks. O drone faz o quê?","o":["Freia e fica pairando","Desce devagar e pousa","Segue na última velocidade"],"c":0,"e":"Stick no centro pede velocidade zero, e o PX4 segura a posição."},
+{"p":"Que tópico prova ao PX4 que o seu nó está vivo?","o":["O vehicle_local_position na saída","O trajectory_setpoint na entrada","O offboard_control_mode na entrada"],"c":2,"e":"É a prova de vida da lição 7. O alvo sozinho não basta."},
+{"p":"O A* devolve rota maior que a mínima. Onde olhar primeiro?","o":["Na estimativa que exagera distância","Na margem que engorda muros","Na altura escolhida para voar"],"c":0,"e":"Estimativa exagerada tira a garantia. A margem muda qual é a mínima, não a garantia."}
+]'></div>
+
+<h2>Leitura recomendada</h2>
+<p><a href="https://docs.px4.io/main/en/config/safety">PX4: Safety Configuration (Failsafes)</a>. É a página para reler antes do primeiro voo com a Pixhawk.</p>
+
+<h2>Traga para a conversa</h2>
+<p>Volte ao Claude Code e conte se o controle foi reconhecido. E responda sem consultar: por que o mesmo nó morto causou Return na lição 7 e Position agora?</p>
+<footer>Testado em 26/12/2026 com PX4 v1.18.0.</footer>
+</main></body></html>

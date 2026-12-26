@@ -59,3 +59,12 @@
 - Próximas opções: planejador com obstáculos (A*/RRT) em mundo do Gazebo; câmera simulada; o que muda no drone real.
 - Lição 8 (A* no mundo `walls`) entregue em 2026-12-25, testada sem janela: margem 1,0 dá 50,3 m e 1,4 m reais do muro; 0,8 dá 32,7 m e 0,8 m. Linha reta bate.
 - Próxima, pedida pelo usuário: o que muda no drone real, praticando como se fosse um. HITL exige placa de voo e, na v1.18, só Gazebo Classic ou jMAVSim, mantido pela comunidade; SIH roda a física na própria placa (`SYS_HITL=2`). Sem placa: SITL com PX4 e ROS 2 em redes separadas, perda e atraso no enlace, joystick, falhas de sensor. Perguntar se ele tem placa.
+- 2026-12-26: o usuário também vai estudar em Mac ou Linux, pelo repositório remoto. Lições não podem supor WSL2/Windows; o que for específico de um sistema fica em arquivo separado e identificado. Hoje `compose.yaml` só sobe no WSL2 (`/dev/dxg`, `/mnt/wslg`, `/usr/lib/wsl`, `d3d12`).
+- Usuário tem um Switch Pro Controller; Pixhawk do trabalho só mais adiante. Em campo aberto voa DJI com margem de 5 m.
+- Portabilidade, verificado em 2026-12-26: as imagens base de sim, ros2 e python têm amd64 e arm64; o QGC tem `QGroundControl-aarch64.AppImage`, mas `docker/qgc/Dockerfile` fixa o x86_64. Falta separar no compose o que é do WSL2 e resolver as janelas no Mac (candidato: tela pelo navegador, noVNC).
+- Lição 9 (controle pelo navegador, MANUAL_CONTROL) entregue em 2026-12-26. Testada com controle simulado, no Chrome do Windows; Switch Pro físico não testado. Tomada pelo stick exige 3 amostras seguidas no mesmo sentido: página a 50 Hz.
+- Emular Pixhawk/Cube: não achei suporte no PX4. O ArduPilot emula o microcontrolador no Renode (STM32 H7), só para desenvolvimento, sem voo. Com a Pixhawk em mãos: SIH.
+- Próxima, lição 10: mesmo projeto em Mac, Linux e WSL2. Depois: PX4 e ROS 2 em redes separadas com enlace ruim; percepção.
+- 2026-12-26: o usuário pediu que eu prepare os arquivos Docker daqui em diante (antes ele os escrevia), sempre com `Dockerfile` e `Dockerfile.arm`. Quando não há diferença, o `.arm` é um link simbólico. Os `TODO` continuam no código Python.
+- Máquina escolhida no `.env`: `COMPOSE_FILE` (wsl, linux, tela) e `DOCKERFILE`. Outras máquinas dele: Mac Apple Silicon e Linux com RTX 3060. A lição 9 deve ser feita em uma delas; o Switch Pro não foi reconhecido no Windows.
+- Testado aqui: wsl (sem janela) e tela em amd64 (voo completo, Gazebo e QGC visíveis). Só na CPU, QGC e sim usam ~370% cada. Linux e Mac de verdade: não testados.

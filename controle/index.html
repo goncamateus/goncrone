@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<meta charset="utf-8"><title>Controle</title>
+<style>
+  body { font: 18px system-ui; max-width: 32em; margin: 3em auto; }
+  #modo { font-size: 2.5em; } pre { font-size: 1em; }
+</style>
+<div id="modo">sem PX4</div>
+<pre id="tela">Ligue o controle e aperte qualquer botão.</pre>
+<p><b>+</b> armar em Position · <b>Y</b> Position · <b>−</b> pousar</p>
+<script>
+const ACOES = {9: 'armar', 2: 'position', 8: 'pousar'};   // índices padrão da Gamepad API
+const ZONA_MORTA = 0.08;
+const ws = new WebSocket(`ws://${location.host}/sticks`);
+const antes = {};
+
+ws.onmessage = e => {
+  const s = JSON.parse(e.data);
+  modo.textContent = `${s.modo} ${s.armado ? '· armado' : ''}`;
+};
+ws.onclose = () => modo.textContent = 'ponte desconectada, recarregue';
+
+setInterval(() => {                                       // 50 vezes por segundo
+  const vistos = [...navigator.getGamepads()].filter(Boolean);
+  const g = vistos.find(g => g.axes.length >= 4);
+  if (!g) {
+    tela.textContent = vistos.length
+      ? 'Visto, mas sem os dois sticks: ' + vistos.map(g => g.id).join(', ')
+      : 'O navegador não vê nenhum controle.\nLigue por USB e aperte um botão com esta página em foco.';
+    return;
+  }
+  if (document.hidden || ws.readyState !== 1) return;
+  const eixos = [...g.axes].slice(0, 4).map(v => Math.abs(v) < ZONA_MORTA ? 0 : v);
+  let comando = null;
+  for (const [i, nome] of Object.entries(ACOES)) {
+    const apertado = g.buttons[i]?.pressed;
+    if (apertado && !antes[i]) comando = nome;            // só no momento do aperto
+    antes[i] = apertado;
+  }
+  ws.send(JSON.stringify({eixos, comando}));
+  tela.textContent = `${g.id}\nmapeamento: ${g.mapping || 'fora do padrão'}\n` +
+    `esquerdo ${eixos[0].toFixed(2)} ${eixos[1].toFixed(2)}\n` +
+    `direito  ${eixos[2].toFixed(2)} ${eixos[3].toFixed(2)}`;
+}, 20);
+</script>
+</html>
