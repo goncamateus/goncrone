@@ -1,0 +1,31 @@
+# Qualquer máquina, sem GPU: as janelas aparecem no navegador, em
+# http://localhost:6080/vnc.html?autoconnect=1&resize=scale
+x-janelas: &janelas
+  depends_on:
+    tela:
+      condition: service_healthy
+  volumes:
+    - tela:/tmp/.X11-unix
+  environment:
+    DISPLAY: ":1"
+    LIBGL_ALWAYS_SOFTWARE: "1" # desenha na CPU
+
+services:
+  tela:
+    build:
+      context: docker/tela
+      dockerfile: ${DOCKERFILE:-Dockerfile}
+    image: uav/tela
+    ports:
+      - "127.0.0.1:6080:6080"
+    volumes:
+      - tela:/tmp/.X11-unix
+    healthcheck:
+      test: ["CMD", "test", "-S", "/tmp/.X11-unix/X1"]
+      interval: 2s
+      start_period: 30s
+  sim: *janelas
+  qgc: *janelas
+
+volumes:
+  tela:

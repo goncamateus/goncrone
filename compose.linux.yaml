@@ -1,0 +1,17 @@
+# Linux com placa NVIDIA: janelas do próprio sistema.
+# Exige o NVIDIA Container Toolkit e, a cada login: xhost +local:
+x-janelas: &janelas
+  gpus: all
+  volumes:
+    - type: bind
+      source: /tmp/.X11-unix
+      target: /tmp/.X11-unix
+      read_only: true
+      bind: { create_host_path: false }
+  environment:
+    DISPLAY: ${DISPLAY:-:0}
+    NVIDIA_DRIVER_CAPABILITIES: all
+
+services:
+  sim: *janelas
+  qgc: *janelas

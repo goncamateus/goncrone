@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>O projeto em cada máquina</title>
+<link rel="stylesheet" href="../assets/estilo.css"><script src="../assets/licao.js" defer></script>
+</head>
+<body><main>
+<p class="trilha">Consulta · <a href="mapa-do-stack.html">Mapa do stack</a></p>
+<h1>O projeto em cada máquina</h1>
+<p class="lead">O <code>compose.yaml</code> tem o que é igual em todo lugar. Um segundo arquivo diz como mostrar as janelas. O <code>.env</code> escolhe qual.</p>
+
+<h2>Em qualquer uma</h2>
+<pre><code>git pull
+cp -n .env.example .env</code></pre>
+<p>Edite o <code>.env</code>, deixando ativo só o bloco da sua máquina, e suba:</p>
+<pre><code>docker compose up -d --build</code></pre>
+<p class="nota">O <code>cp -n</code> não sobrescreve um <code>.env</code> que já exista.</p>
+
+<h2>Windows com WSL2</h2>
+<pre class="saida"><code>COMPOSE_FILE=compose.yaml:compose.wsl.yaml</code></pre>
+<p>As janelas abrem no Windows, e a GPU desenha.</p>
+
+<h2>Linux com NVIDIA</h2>
+<pre class="saida"><code>COMPOSE_FILE=compose.yaml:compose.linux.yaml</code></pre>
+<ol>
+<li>Use o Docker Engine, não o Docker Desktop, que roda em uma máquina virtual sem a sua GPU.</li>
+<li>Instale o <a href="https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html">NVIDIA Container Toolkit</a>. É a única peça extra no host.</li>
+<li>A cada login, permita que os containers abram janelas:</li>
+</ol>
+<pre><code>xhost +local:</code></pre>
+<p>Confira se a GPU está desenhando com <code>nvidia-smi</code>: o Gazebo deve aparecer na lista.</p>
+
+<h2>Mac com Apple Silicon</h2>
+<pre class="saida"><code>COMPOSE_FILE=compose.yaml:compose.tela.yaml
+DOCKERFILE=Dockerfile.arm
+HEADLESS=1</code></pre>
+<p>No Mac, o container não tem GPU nem onde abrir janelas. O serviço <code>tela</code> cria um monitor virtual, e você o vê no navegador:</p>
+<p><a href="http://localhost:6080/vnc.html?autoconnect=1&amp;resize=scale">localhost:6080</a></p>
+<p>Tudo é desenhado na CPU. Comece com <code>HEADLESS=1</code>, só com o QGroundControl. Depois esvazie essa variável para ver também o Gazebo, e avalie se o Mac aguenta.</p>
+<p class="nota">No Docker Desktop, reserve pelo menos 8 GB de memória. Esta variante também serve a um PC sem GPU, sem a linha <code>DOCKERFILE</code>.</p>
+
+<h2>Dockerfile e Dockerfile.arm</h2>
+<p>A variável <code>DOCKERFILE</code> escolhe o arquivo usado em todos os serviços.</p>
+<table>
+<tr><th>Imagem</th><th>O que muda no <code>.arm</code></th></tr>
+<tr><td><code>qgc</code></td><td>Outro AppImage, o <code>aarch64</code>, com outro checksum</td></tr>
+<tr><td><code>sim</code>, <code>ros2</code>, <code>controle</code>, <code>tela</code></td><td>Nada: é um link para o <code>Dockerfile</code></td></tr>
+</table>
+<p>As imagens de base trazem as duas arquiteturas sob o mesmo nome, e o Docker baixa a certa. Com o link, uma correção vale para as duas versões.</p>
+</main></body></html>
