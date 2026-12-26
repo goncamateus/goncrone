@@ -7,7 +7,7 @@ services:
     stdin_open: true
     tty: true
     environment:
-      HEADLESS: ${HEADLESS:-}       # 1 = sem janela
+      HEADLESS: ${HEADLESS:-} # 1 = sem janela
       DISPLAY: ":0"
       QT_QPA_PLATFORM: xcb
       GALLIUM_DRIVER: d3d12
@@ -23,18 +23,17 @@ services:
         source: /mnt/wslg/.X11-unix
         target: /tmp/.X11-unix
         read_only: true
-        bind: {create_host_path: false}
+        bind: { create_host_path: false }
       - type: bind
         source: /usr/lib/wsl
         target: /usr/lib/wsl
         read_only: true
-        bind: {create_host_path: false}
-
+        bind: { create_host_path: false }
   qgc:
     build: docker/qgc
     image: uav/qgc:5.1.5
-    network_mode: service:sim       # mesmo localhost do PX4
-    tmpfs: /tmp                     # apaga a trava do QGC a cada parada
+    network_mode: service:sim # mesmo localhost do PX4
+    tmpfs: /tmp # apaga a trava do QGC a cada parada
     environment:
       DISPLAY: ":0"
       QT_QPA_PLATFORM: xcb
@@ -48,13 +47,26 @@ services:
         source: /mnt/wslg/.X11-unix
         target: /tmp/.X11-unix
         read_only: true
-        bind: {create_host_path: false}
+        bind: { create_host_path: false }
       - type: bind
         source: /usr/lib/wsl
         target: /usr/lib/wsl
         read_only: true
-        bind: {create_host_path: false}
-      - qgc:/home/piloto            # ajustes, planos e mapas baixados
+        bind: { create_host_path: false }
+      - qgc:/home/piloto # ajustes, planos e mapas baixados
+
+  agent:
+    build: docker/ros2
+    image: uav/ros2:jazzy
+    network_mode: service:sim
+    command: MicroXRCEAgent udp4 -p 8888
+
+  ros2:
+    image: uav/ros2:jazzy
+    network_mode: service:sim
+    volumes:
+      - ./ros2:/ws
+    command: sleep infinity
 
 volumes:
   qgc:
