@@ -22,3 +22,4 @@ x-janelas: &janelas
 services:
   sim: *janelas
   qgc: *janelas
+  rviz: *janelas

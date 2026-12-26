@@ -18,12 +18,13 @@
 <tr><th>O quê</th><th>Por quê</th></tr>
 <tr><td>Serviço <code>lidar</code></td><td>Roda o <a href="https://docs.ros.org/en/jazzy/p/ros_gz_bridge/"><code>ros_gz_bridge</code></a>, que traduz o tópico do Gazebo para <code>/scan</code>. Faz o papel do driver do sensor, por isso está nas redes <code>voo</code> e <code>bordo</code></td></tr>
 <tr><td><code>GZ_PARTITION</code></td><td>O Gazebo só conversa dentro da mesma <a href="https://gazebosim.org/api/transport/13/envvars.html">partição</a>, e o padrão inclui o nome da máquina. Cada container seria uma ilha</td></tr>
-<tr><td><code>DECLINACAO</code></td><td>Corrige a bússola. Explico a seguir</td></tr>
 </table>
-<p>No seu <code>.env</code>, deixe estas três linhas, trocando as que já existirem:</p>
+<p>No seu <code>.env</code>, deixe estas linhas, trocando as que já existirem. A partida em Greenwich é por causa da bússola, que explico a seguir:</p>
 <pre class="saida"><code>MUNDO=walls
 DRONE=x500_lidar_2d
-DECLINACAO=24</code></pre>
+HOME_LAT=51.4779
+HOME_LON=-0.0015
+HOME_ALT=45</code></pre>
 <pre><code>docker compose up -d --build --remove-orphans
 docker compose exec ros2 /ros_entrypoint.sh bash</code></pre>
 <p>No shell do ROS 2, confira se o drone já enxerga:</p>
@@ -31,9 +32,10 @@ docker compose exec ros2 /ros_entrypoint.sh bash</code></pre>
 <pre class="saida"><code>average rate: 29.9</code></pre>
 
 <h2>A bússola que ninguém tinha notado</h2>
-<p>A bússola aponta para o norte <em>magnético</em>. A diferença até o norte verdadeiro, a <strong>declinação</strong>, é de uns −21° em São Paulo. O PX4 a desconta, mas o Gazebo Harmonic a simula <a href="https://github.com/gazebosim/gz-sim/pull/2460">com os eixos trocados</a>, e no nosso conjunto ela chega espelhada. O erro dobra: aqui medi <strong>45°</strong> entre a proa real e a que o PX4 informava.</p>
+<p>A bússola aponta para o norte <em>magnético</em>. A diferença até o norte verdadeiro, a <strong>declinação</strong>, é de uns −21° em São Paulo. O PX4 a desconta, mas o Gazebo Harmonic simula o campo <a href="https://github.com/gazebosim/gz-sim/pull/2460">com os eixos trocados</a>, e no nosso conjunto a declinação chega espelhada. O erro dobra: aqui medi <strong>45°</strong> entre a proa real e a que o PX4 informava.</p>
 <p>Os seus voos anteriores foram bem porque a rota só usava posição, que vem do GPS. O lidar é diferente: ele diz “muro a 4 m, <em>à minha frente</em>”. Com a proa errada, o muro vai parar no lugar errado do mapa. No meu primeiro teste, ele apareceu inteiro e torto.</p>
-<p class="nota">O 24 vale para a região de São Paulo. Para outro lugar, veja <a href="../reference/mapa-do-stack.html#percepcao">como medir</a>.</p>
+<p>Por isso, com lidar, a partida é em Greenwich, onde a declinação é quase zero e o erro fica entre 0 e 2°.</p>
+<p class="aviso"><strong>Correção:</strong> a primeira versão desta lição mandava usar <code>DECLINACAO=24</code>. Isso só reduzia o erro. A <a href="0012-o-mapa-que-esquece.html">lição 12</a> conta a história.</p>
 
 <h2>Do raio ao mapa</h2>
 <p>Cada raio traz um ângulo e uma distância. Para virar um ponto do mapa, precisa de mais duas coisas: <strong>onde</strong> o drone está e <strong>para onde</strong> aponta.</p>
@@ -230,5 +232,5 @@ from planejador import ALTURA, livre, planeja</code></pre>
 
 <h2>Traga para a conversa</h2>
 <p>Volte ao Claude Code com o seu conserto e qualquer dúvida. E responda sem consultar: o drone vê um muro 4 m à esquerda. Que três informações você precisa para marcá-lo no mapa, e de onde vem cada uma?</p>
-<footer>Testado em 26/12/2026 com PX4 v1.18.0 e Gazebo Harmonic, em Linux com RTX 3060, sem janela e sem QGroundControl. Tempos e distâncias variam a cada voo.</footer>
+<footer>Próxima: <a href="0012-o-mapa-que-esquece.html">o mapa que esquece</a>. · Testado em 26/12/2026 com PX4 v1.18.0 e Gazebo Harmonic, em Linux com RTX 3060, sem janela e sem QGroundControl. Tempos e distâncias variam a cada voo.</footer>
 </main></body></html>

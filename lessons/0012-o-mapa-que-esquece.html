@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>12. O mapa que esquece</title>
+<link rel="stylesheet" href="../assets/estilo.css"><script src="../assets/licao.js" defer></script>
+</head>
+<body><main>
+<p class="trilha">Lição 12 · Anterior: <a href="0011-o-drone-enxerga.html">O drone enxerga</a> · Consulta: <a href="../reference/mapa-do-stack.html">mapa do stack</a></p>
+<h1>O mapa que esquece</h1>
+<p class="lead">No mapa da lição 11, quem passa na frente do drone vira muro para sempre. Hoje o mapa aprende a apagar, você o vê ao vivo no RViz, e o drone espera diante de uma porta fechada até ela abrir.</p>
+
+<h2>Antes, dois acertos</h2>
+<h3>1. A bússola: eu errei na lição 11</h3>
+<p>Eu disse que <code>DECLINACAO=24</code> corrigia a proa. Corrigia só em parte: medindo o voo inteiro, sobravam 25° de erro no chão e uns 10° no ar. O PX4 ignorava o número que mandei. Ao ver o mapa desenhado, o muro aparecia borrado.</p>
+<p>O defeito está no par PX4 v1.18 e Gazebo Harmonic, e o <a href="https://github.com/PX4/PX4-Autopilot/blob/v1.18.0/src/modules/simulation/gz_bridge/GZBridge.cpp#L399">próprio código do PX4 o reconhece</a>. Não achei parâmetro que o resolva. A saída é decolar de onde a declinação é quase zero, como Greenwich: lá medi de 0 a 2°. No <code>.env</code>, apague <code>DECLINACAO</code> e troque a partida:</p>
+<pre class="saida"><code>HOME_LAT=51.4779
+HOME_LON=-0.0015
+HOME_ALT=45</code></pre>
+<p class="nota">Só o voo com lidar precisa disso. Guarde a sua partida antiga em um comentário.</p>
+<h3>2. Uma linha fora do lugar</h3>
+<p>Você já pôs a verificação do enlace no topo do <code>ciclo</code>. Falta a do lidar: <code>self.ve()</code> ainda roda <em>antes</em> do <code>if self.ciclos_sem_lidar &gt; 10</code>, e a varredura velha entra no mapa. Mova <code>self.ve()</code> e a linha do <code>alvo</code> para <strong>depois</strong> desse <code>if</code>. Primeiro a idade, depois o uso.</p>
+
+<h2>Um raio conta duas coisas</h2>
+<p>Até aqui você usava só o fim do raio: “bateu aqui”. Mas ele também atravessou tudo o que há no caminho, e portanto prova que aquilo está <strong>livre</strong>.</p>
+<figure><svg viewBox="0 0 560 120" role="img" aria-label="Um raio sai do drone, passa por sete células, que perdem um ponto cada, e bate na oitava, que ganha três." font-family="Charter,Georgia,serif" font-size="15" style="width:100%;height:auto">
+<g fill="#fff" stroke="#d9d5ca"><rect x="60" y="35" width="50" height="50"/><rect x="110" y="35" width="50" height="50"/><rect x="160" y="35" width="50" height="50"/><rect x="210" y="35" width="50" height="50"/><rect x="260" y="35" width="50" height="50"/><rect x="310" y="35" width="50" height="50"/><rect x="360" y="35" width="50" height="50"/></g>
+<rect x="410" y="35" width="50" height="50" fill="#22252a"/><rect x="460" y="35" width="50" height="50" fill="#d9d5ca"/>
+<path d="M85 72H410" stroke="#a8431f" stroke-width="2"/><circle cx="85" cy="72" r="7" fill="#2c6e49"/>
+<g text-anchor="middle" fill="#2c6e49"><text x="85" y="56">−1</text><text x="135" y="56">−1</text><text x="185" y="56">−1</text><text x="235" y="56">−1</text><text x="285" y="56">−1</text><text x="335" y="56">−1</text><text x="385" y="56">−1</text></g>
+<text x="435" y="66" text-anchor="middle" fill="#fff" font-weight="600">+3</text><text x="485" y="66" text-anchor="middle">?</text>
+<text x="85" y="108" text-anchor="middle">drone</text><text x="435" y="108" text-anchor="middle">bateu</text><text x="485" y="24" text-anchor="middle">atrás: não sei</text></svg>
+<figcaption>Cada célula guarda uma nota. Acima de zero, está ocupada.</figcaption></figure>
+<p>Uma nota, em vez de sim ou não, tolera ruído: uma leitura ruim não apaga um muro já confirmado, e um muro falso some em poucas varreduras. É a ideia da <a href="https://docs.nav2.org/lyrical/configuration_and_development/configuration_guide/core_servers/costmap_2d/costmap_plugins/obstacle/">camada de obstáculos do Nav2</a>, que também <em>marca</em> onde o raio bateu e <em>limpa</em> por onde passou.</p>
+<p>A nota precisa de um <strong>teto</strong>. Pense em um muro visto por 30 segundos, sem teto. Quantas varreduras limpas seriam necessárias para esquecê-lo?</p>
+<details><summary>Resposta</summary><p>Ele chegaria a 900 pontos. Perdendo 1 por varredura, a 10 por segundo, levaria um minuto e meio para sumir. Com teto 10, some em cerca de 1 segundo, não importa há quanto tempo está lá.</p></details>
+
+<h2>Escreva o mapa novo</h2>
+<p>Substitua <code>ros2/mapa.py</code> inteiro e complete os dois <code>TODO</code>:</p>
+<pre data-arquivo="mapa.py"><code>import math
+
+from planejador import MARGEM, PASSO, PROIBIDO
+
+ALCANCE = 10  # m; mais longe, um raio inclinado pode bater no chão
+SALTO = 8  # usa 1 a cada 8 raios: um a cada 2 graus
+CELULA = 0.25  # m; lado de cada célula do mapa
+BATEU, PASSOU = 3, -1  # quanto cada raio muda a nota da célula
+PISO, TETO = -5, 10  # limites da nota
+
+NOTAS = {}  # célula -&gt; nota. Positiva: ocupada. Ausente: nunca vista
+
+
+def raio_para_mundo(angulo, distancia, leste, norte, proa):
+    """O ponto do raio a essa distância: (leste, norte). Ângulos em radianos."""
+    direcao = math.pi / 2 - proa + angulo
+    return (
+        leste + distancia * math.cos(direcao),
+        norte + distancia * math.sin(direcao),
+    )
+
+
+def celula(ponto):
+    return round(ponto[0] / CELULA), round(ponto[1] / CELULA)
+
+
+def soma(cel, pontos):
+    """Soma pontos à nota da célula, sem passar de PISO nem de TETO."""
+    NOTAS[cel] = NOTAS.get(cel, 0) + pontos  # TODO 1: respeite os limites
+
+
+def anota(scan, leste, norte, proa):
+    """Atualiza o mapa com uma varredura: onde bateu e por onde passou."""
+    bateu, passou = set(), set()
+    for i in range(0, len(scan.ranges), SALTO):
+        angulo = scan.angle_min + i * scan.angle_increment
+        distancia = scan.ranges[i]
+        if scan.range_min &lt; distancia &lt; ALCANCE:
+            bateu.add(celula(raio_para_mundo(angulo, distancia, leste, norte, proa)))
+        fim = min(distancia, ALCANCE)  # inf = nada no caminho
+        # TODO 2: ponha em passou as células do raio, do drone até fim
+    for cel in bateu:
+        soma(cel, BATEU)
+    for cel in passou - bateu:  # raios vizinhos discordam? vale o que bateu
+        soma(cel, PASSOU)
+    proibe()
+
+
+def proibe():
+    """Refaz as células proibidas ao planejador: perto de algo ocupado."""
+    PROIBIDO.clear()
+    raio = math.ceil(MARGEM / PASSO)
+    for (cl, cn), nota in NOTAS.items():
+        if nota &lt;= 0:
+            continue
+        ponto = cl * CELULA, cn * CELULA
+        centro_l, centro_n = (round(v / PASSO) for v in ponto)
+        for l in range(centro_l - raio, centro_l + raio + 1):
+            for n in range(centro_n - raio, centro_n + raio + 1):
+                no = (l * PASSO, n * PASSO)
+                if math.dist(no, ponto) &lt;= MARGEM:
+                    PROIBIDO.add(no)
+
+
+if __name__ == "__main__":  # testa sem drone
+    from types import SimpleNamespace
+
+    def varre(existe, vezes):
+        """Drone em (0, 0), nariz a leste. Uma parede a 4 m, ou nada."""
+        angulos = [math.radians(g / 4) for g in range(-540, 540)]
+        scan = SimpleNamespace(
+            range_min=0.1,
+            angle_min=angulos[0],
+            angle_increment=math.radians(0.25),
+            ranges=[
+                4 / math.cos(a) if existe and abs(a) &lt; 1 else math.inf for a in angulos
+            ],
+        )
+        for _ in range(vezes):
+            anota(scan, 0, 0, math.pi / 2)
+
+    def confere(nome, certo):
+        print("ok  " if certo else "ERRO", nome)
+
+    def nota(leste, norte):
+        return NOTAS.get(celula((leste, norte)), 0)
+
+    varre(True, 1)
+    confere("a parede aparece na primeira varredura", nota(4, 0) &gt; 0)
+    confere("o caminho até ela fica livre", nota(2, 0) &lt; 0)
+    varre(True, 300)
+    confere("300 varreduras depois, continua lá", nota(4, 0) &gt; 0)
+    varre(False, 15)
+    confere("a parede saiu: some em 15 varreduras", nota(4, 0) &lt;= 0)
+    varre(True, 3)
+    confere("a parede voltou: reaparece em 3", nota(4, 0) &gt; 0)</code></pre>
+<p>No shell do ROS 2, até ver cinco <code>ok</code>:</p>
+<pre><code>python3 mapa.py</code></pre>
+<details><summary>Dica do TODO 2</summary><p>Ande pelo raio em passos de <code>CELULA</code>. Você já tem a função que diz onde fica o ponto do raio a uma certa distância.</p></details>
+<details><summary>Resposta do TODO 1</summary>
+<pre data-troca="todo1"><code>    NOTAS[cel] = max(PISO, min(TETO, NOTAS.get(cel, 0) + pontos))</code></pre></details>
+<details><summary>Resposta do TODO 2</summary>
+<pre data-troca="todo2"><code>        for k in range(int(fim / CELULA)):
+            passou.add(celula(raio_para_mundo(angulo, k * CELULA, leste, norte, proa)))</code></pre></details>
+
+<h2>Uma janela para dentro do mapa</h2>
+<p>O <a href="https://docs.ros.org/en/jazzy/Tutorials/Intermediate/RViz/RViz-User-Guide/RViz-User-Guide.html">RViz</a> desenha o que passa nos tópicos do ROS 2. Não o confunda com o Gazebo: <strong>o Gazebo mostra o mundo, o RViz mostra o que o drone acredita</strong>. Um bom depurador é a diferença entre os dois.</p>
+<p>Já deixei prontos o serviço <code>rviz</code>, na rede <code>bordo</code>, e o arquivo <code>ros2/mostra.py</code>, que converte o mapa em um <code>OccupancyGrid</code>. Falta publicar. Em <code>voo.py</code>, nos imports:</p>
+<pre data-troca="import"><code>from geometry_msgs.msg import PoseStamped
+from nav_msgs.msg import OccupancyGrid, Path
+from mostra import caminho, grade, pose</code></pre>
+<p>No <code>__init__</code>, antes do timer:</p>
+<pre data-troca="init"><code>        self.pub_mapa = self.create_publisher(OccupancyGrid, "/mapa", 1)
+        self.pub_rota = self.create_publisher(Path, "/rota", 1)
+        self.pub_drone = self.create_publisher(PoseStamped, "/drone", 1)</code></pre>
+<p>Um método novo:</p>
+<pre data-troca="mostra"><code>    def mostra(self):
+        """Publica o que o RViz desenha."""
+        norte, leste, baixo = self.pos
+        self.pub_mapa.publish(grade())
+        self.pub_rota.publish(caminho(self.rota[self.atual :]))
+        self.pub_drone.publish(pose(leste, norte, -baixo, self.proa))</code></pre>
+<p>E em <code>ciclo</code>, logo depois de <code>self.ve()</code>:</p>
+<pre data-troca="chama"><code>        if self.ciclos % 5 == 0:
+            self.mostra()</code></pre>
+<p>Suba e voe. O shell do ROS 2 precisa ser reaberto:</p>
+<pre><code>docker compose up -d --build --remove-orphans
+docker compose exec ros2 /ros_entrypoint.sh bash</code></pre>
+<pre><code>python3 voo.py</code></pre>
+<p>Preto é ocupado, claro é livre, e o resto nunca foi visto. A linha é a rota. Repare em como ela atravessa o desconhecido e se dobra quando um muro surge.</p>
+
+<h2>A porta</h2>
+<p>O destino fica em um corredor aberto só ao norte. Feche essa entrada <em>durante</em> o voo, e não há mais rota. Hoje <code>planeja</code> lança <code>RuntimeError</code>, e o nó morre. Era aceitável com um mapa eterno: sem rota agora, sem rota nunca. Com um mapa que esquece, vale a pena <strong>esperar</strong>.</p>
+<p>No <code>__init__</code>, acrescente:</p>
+<pre data-troca="espera-init"><code>        self.sem_rota = False
+        self.parado = None  # onde esperar, quando não há rota</code></pre>
+<p>Em <code>ve</code>, troque tudo o que vem depois de <code>anota(...)</code> por:</p>
+<pre data-troca="espera-ve"><code>        barrada = not all(livre((l, n)) for l, n, _ in self.rota[self.atual :])
+        if not (barrada or self.sem_rota):
+            return
+        try:
+            self.rota, self.atual = planeja(leste, norte), 0
+            self.sem_rota = False
+            aviso = f"rota barrada, nova com {len(self.rota)} pontos"
+        except RuntimeError:
+            if not self.sem_rota:
+                self.parado = self.pos
+            self.sem_rota = True
+            aviso = "sem rota, esperando abrir"
+        self.get_logger().info(aviso, throttle_duration_sec=2.0)</code></pre>
+<p><strong>O resto é seu, em <code>ciclo</code></strong>: enquanto <code>sem_rota</code>, o alvo é <code>self.parado</code>, e a rota não avança. E uma pergunta de projeto: durante a espera, <strong>para onde o nariz deve apontar?</strong></p>
+<details><summary>Dica</summary><p>O mapa só esquece o que o lidar <em>olha</em>. Na minha primeira versão, o drone esperou de costas para a porta. Ela abriu, e ele ficou lá parado: a porta estava no setor cego.</p></details>
+<details><summary>Resposta</summary>
+<p>Girar no lugar, procurando. Em vez da linha do <code>alvo</code>:</p>
+<pre data-troca="espera-alvo"><code>        if self.sem_rota:
+            alvo = self.parado
+            proa = math.remainder(self.proa + 0.5, math.tau)  # gira, procurando
+        else:
+            alvo = enu_para_ned(*self.rota[self.atual])
+            proa = self.para_onde_vou()</code></pre>
+<p>No <code>TrajectorySetpoint</code>, <code>yaw=proa</code>. E no passo 4:</p>
+<pre data-troca="espera-chegou"><code>        if not self.sem_rota and math.dist(self.pos, alvo) &lt; 1.0:</code></pre></details>
+
+<h3>Teste</h3>
+<p>Recomece a simulação e inicie o voo. Quando o drone estiver contornando o muro do sul, feche a porta em outro terminal:</p>
+<pre><code>docker compose up -d --force-recreate sim lidar</code></pre>
+<pre id="fecha"><code>docker compose exec sim gz service -s /world/walls/create --reqtype gz.msgs.EntityFactory --reptype gz.msgs.Boolean --timeout 3000 --req 'name: "porta", sdf: "&lt;sdf version=\"1.9\"&gt;&lt;model name=\"porta\"&gt;&lt;static&gt;true&lt;/static&gt;&lt;pose&gt;8.5 7 5 0 0 0&lt;/pose&gt;&lt;link name=\"l\"&gt;&lt;collision name=\"c\"&gt;&lt;geometry&gt;&lt;box&gt;&lt;size&gt;6 1 10&lt;/size&gt;&lt;/box&gt;&lt;/geometry&gt;&lt;/collision&gt;&lt;visual name=\"v\"&gt;&lt;geometry&gt;&lt;box&gt;&lt;size&gt;6 1 10&lt;/size&gt;&lt;/box&gt;&lt;/geometry&gt;&lt;/visual&gt;&lt;/link&gt;&lt;/model&gt;&lt;/sdf&gt;"'</code></pre>
+<p>Ele chega à entrada, avisa <code>sem rota, esperando abrir</code> e gira. Abra a porta e olhe o RViz:</p>
+<pre id="abre"><code>docker compose exec sim gz service -s /world/walls/remove --reqtype gz.msgs.Entity --reptype gz.msgs.Boolean --timeout 3000 --req 'name: "porta", type: MODEL'</code></pre>
+<p>O preto some, a rota aparece, e ele entra.</p>
+<figure><img src="../assets/porta-rviz.png" alt="Dois mapas do RViz. À esquerda, uma linha preta fecha a entrada norte do corredor. À direita, a linha sumiu e o drone desce pelo corredor." style="width:100%;height:auto"><figcaption>O mesmo voo, com a porta fechada e depois de aberta. À esquerda, a rota desenhada é a antiga, já barrada.</figcaption></figure>
+
+<h2>Até quando esperar?</h2>
+<p>Este drone espera até a bateria mandar. Um projeto real põe um limite e decide o que fazer depois: pousar, voltar, avisar o operador. Essa decisão é de missão, não de mapa. O PX4 cuida do último recurso, o <a href="https://docs.px4.io/main/en/config/safety#battery-level-failsafe">failsafe de bateria</a>.</p>
+
+<h2>Versione</h2>
+<pre><code>git add . && git commit -m "Mapa que esquece, RViz e espera sem rota"</code></pre>
+
+<h2>Teste a memória</h2>
+<div class="quiz" data-quiz='[
+{"p":"Uma caixa sai de trás do drone, no setor cego. O que o mapa faz?","o":["Apaga a caixa em segundos","Mantém a caixa no lugar","Marca a área como desconhecida"],"c":1,"e":"Sem raio passando por ali, nada tira pontos. O mapa só esquece o que o lidar olha."},
+{"p":"O muro aparece torto no RViz e reto no Gazebo. Onde procurar?","o":["Na proa que o PX4 informa","Na posição do muro simulado","Na margem usada pelo planejador"],"c":0,"e":"O Gazebo é o mundo. O RViz é a crença do drone, montada com posição, proa e raios."},
+{"p":"Para que serve o teto da nota?","o":["Economizar memória do computador","Ignorar leituras com ruído","Limitar o tempo de esquecer"],"c":2,"e":"Sem ele, um muro antigo levaria minutos para sumir. O ruído é tratado pela soma de pontos."},
+{"p":"Por que verificar a idade antes de chamar ve?","o":["Dado velho estraga o mapa","O PX4 exige essa ordem","O RViz atrasa a varredura"],"c":0,"e":"Lição 11: a mesma varredura, anotada de posições novas, cria paredes fantasmas."}
+]'></div>
+
+<h2>Leitura recomendada</h2>
+<p><a href="https://docs.nav2.org/lyrical/configuration_and_development/configuration_guide/core_servers/costmap_2d/costmap_plugins/obstacle/">Nav2: Obstacle Layer</a>. É o mapa desta lição em um sistema usado em robôs reais. Procure os parâmetros <code>marking</code>, <code>clearing</code> e <code>raytrace_max_range</code>: você já sabe o que cada um faz.</p>
+
+<h2>Traga para a conversa</h2>
+<p>Volte ao Claude Code com dúvidas e responda sem consultar: em <code>TETO</code> e <code>PASSOU</code>, que valores você usaria perto de pessoas, e que valores usaria em um galpão vazio? O que se perde em cada caso?</p>
+<footer>Testado em 26/12/2026 com PX4 v1.18.0 e Gazebo Harmonic, em Linux com RTX 3060, com o Gazebo sem janela e sem QGroundControl. Nos três voos, o drone ficou a pelo menos 0,9 m dos muros. A porta foi fechada uns 40 segundos após o início do voo.</footer>
+</main></body></html>

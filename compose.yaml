@@ -17,9 +17,6 @@ services:
       QT_QPA_PLATFORM: xcb
       PX4_GZ_WORLD: ${MUNDO:-default} # cenário do Gazebo
       PX4_SIM_MODEL: gz_${DRONE:-x500} # x500_lidar_2d tem o sensor
-      # O simulador espelha a declinação magnética: a bússola erra o dobro dela
-      PX4_PARAM_EKF2_DECL_TYPE: 0 # usa o valor abaixo, não a tabela do PX4
-      PX4_PARAM_EKF2_MAG_DECL: ${DECLINACAO:-0}
       GZ_PARTITION: uav # sem isto, cada container só ouve a si mesmo
       PX4_HOME_LAT: ${HOME_LAT:-47.397971}
       PX4_HOME_LON: ${HOME_LON:-8.546164}
@@ -56,6 +53,17 @@ services:
     volumes:
       - ./ros2:/ws
     command: sleep infinity
+
+  # A janela para dentro do mapa. No drone real, ficaria no seu notebook
+  rviz:
+    image: uav/ros2:jazzy
+    networks:
+      - bordo
+    environment:
+      QT_QPA_PLATFORM: xcb
+    volumes:
+      - ./rviz:/rviz
+    command: rviz2 -d /rviz/mapa.rviz
 
   # O cabo do sensor: do Gazebo direto ao computador de bordo, sem passar pelo PX4
   lidar:

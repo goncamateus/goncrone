@@ -1,0 +1,56 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Map
+      Name: Mapa
+      Enabled: true
+      Alpha: 0.8
+      Color Scheme: map
+      Topic:
+        Value: /mapa
+        Depth: 1
+        Durability Policy: Volatile
+        Reliability Policy: Reliable
+    - Class: rviz_default_plugins/Path
+      Name: Rota
+      Enabled: true
+      Color: 168; 67; 31
+      Line Style: Billboards
+      Line Width: 0.2
+      Topic:
+        Value: /rota
+        Depth: 1
+        Reliability Policy: Reliable
+    - Class: rviz_default_plugins/Pose
+      Name: Drone
+      Enabled: true
+      Color: 44; 110; 73
+      Shape: Arrow
+      Shaft Length: 1.2
+      Shaft Radius: 0.2
+      Head Length: 0.8
+      Head Radius: 0.5
+      Topic:
+        Value: /drone
+        Depth: 1
+        Reliability Policy: Reliable
+  Global Options:
+    Background Color: 48; 48; 48
+    Fixed Frame: map
+    Frame Rate: 30
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Name: Current View
+      Scale: 16
+      X: 6
+      Y: 0
+      Angle: 0
+Window Geometry:
+  Width: 1100
+  Height: 850

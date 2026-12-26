@@ -14,6 +14,7 @@ x-janelas: &janelas
 
 services:
   sim: *janelas
+  rviz: *janelas
   qgc:
     <<: *janelas
     group_add:

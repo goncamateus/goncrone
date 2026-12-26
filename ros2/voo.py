@@ -114,11 +114,11 @@ class Voo(Node):
             raise SystemExit
 
         self.modo.publish(OffboardControlMode(position=True))
-        self.ve()
-        alvo = enu_para_ned(*self.rota[self.atual])
         if self.ciclos_sem_lidar > 10:
             self.get_logger().info("LIDAR mudo, pairando...")
             return
+        self.ve()
+        alvo = enu_para_ned(*self.rota[self.atual])
         self.alvo.publish(
             TrajectorySetpoint(
                 position=alvo,

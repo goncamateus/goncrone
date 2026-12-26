@@ -26,6 +26,7 @@ services:
       start_period: 30s
   sim: *janelas
   qgc: *janelas
+  rviz: *janelas
 
 volumes:
   tela:

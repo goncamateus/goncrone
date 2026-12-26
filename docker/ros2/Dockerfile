@@ -16,9 +16,12 @@ RUN . /opt/ros/jazzy/setup.sh \
 
 # Estágio 3: a imagem final, só com os resultados
 FROM base
-# Traduz tópicos do Gazebo para o ROS 2: faz o papel do driver do lidar
+# ros-gz-bridge traduz tópicos do Gazebo: faz o papel do driver do lidar.
+# rviz2 desenha o que passa nos tópicos
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ros-jazzy-ros-gz-bridge \
+ && apt-get install -y --no-install-recommends \
+      ros-jazzy-ros-gz-bridge \
+      ros-jazzy-rviz2 \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=agent /saida/ /
 RUN ldconfig
