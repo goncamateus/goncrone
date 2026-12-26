@@ -68,3 +68,4 @@
 - 2026-12-26: o usuário pediu que eu prepare os arquivos Docker daqui em diante (antes ele os escrevia), sempre com `Dockerfile` e `Dockerfile.arm`. Quando não há diferença, o `.arm` é um link simbólico. Os `TODO` continuam no código Python.
 - Máquina escolhida no `.env`: `COMPOSE_FILE` (wsl, linux, tela) e `DOCKERFILE`. Outras máquinas dele: Mac Apple Silicon e Linux com RTX 3060. A lição 9 deve ser feita em uma delas; o Switch Pro não foi reconhecido no Windows.
 - Testado aqui: wsl (sem janela) e tela em amd64 (voo completo, Gazebo e QGC visíveis). Só na CPU, QGC e sim usam ~370% cada. Linux e Mac de verdade: não testados.
+- 2026-12-26, no Mac (Apple Silicon): primeiro build real do bloco `tela` + `.arm`. O QGC morria (código 133) por falta de `libsm6` e `libice6` no `Dockerfile.arm`; a mensagem do Qt culpa `xcb-cursor0`, que estava lá. Corrigido e testado isolado: o QGC fica de pé. Voo completo e Switch Pro no Mac: ainda não testados.
