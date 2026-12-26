@@ -16,6 +16,11 @@ services:
       HEADLESS: ${HEADLESS:-} # 1 = sem janela
       QT_QPA_PLATFORM: xcb
       PX4_GZ_WORLD: ${MUNDO:-default} # cenário do Gazebo
+      PX4_SIM_MODEL: gz_${DRONE:-x500} # x500_lidar_2d tem o sensor
+      # O simulador espelha a declinação magnética: a bússola erra o dobro dela
+      PX4_PARAM_EKF2_DECL_TYPE: 0 # usa o valor abaixo, não a tabela do PX4
+      PX4_PARAM_EKF2_MAG_DECL: ${DECLINACAO:-0}
+      GZ_PARTITION: uav # sem isto, cada container só ouve a si mesmo
       PX4_HOME_LAT: ${HOME_LAT:-47.397971}
       PX4_HOME_LON: ${HOME_LON:-8.546164}
       PX4_HOME_ALT: ${HOME_ALT:-0}
@@ -51,6 +56,20 @@ services:
     volumes:
       - ./ros2:/ws
     command: sleep infinity
+
+  # O cabo do sensor: do Gazebo direto ao computador de bordo, sem passar pelo PX4
+  lidar:
+    image: uav/ros2:jazzy
+    networks:
+      - voo
+      - bordo
+    environment:
+      GZ_PARTITION: uav
+      SCAN: /world/${MUNDO:-default}/model/${DRONE:-x500}_0/link/link/sensor/lidar_2d_v2/scan
+    command: >
+      bash -c 'exec ros2 run ros_gz_bridge parameter_bridge
+      "$$SCAN@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan"
+      --ros-args -r "$$SCAN:=/scan"'
 
   # O único caminho entre o PX4 e o ROS 2. Imagem do controle: só precisa de Python
   enlace:

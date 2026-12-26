@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>11. O drone enxerga</title>
+<link rel="stylesheet" href="../assets/estilo.css"><script src="../assets/licao.js" defer></script>
+</head>
+<body><main>
+<p class="trilha">Lição 11 · Anterior: <a href="0010-quando-o-enlace-some.html">Quando o enlace some</a> · Consulta: <a href="../reference/mapa-do-stack.html">mapa do stack</a></p>
+<h1>O drone enxerga</h1>
+<p class="lead">Na lição 8 você deu ao planejador a lista de muros. Hoje essa lista some. O drone decola sem saber de nada, vê os muros com um lidar e refaz a rota enquanto voa, inclusive diante de um obstáculo que aparece do nada.</p>
+<figure><mapa-stack foco="gazebo,ros2" lidar></mapa-stack><figcaption>O caminho novo: o sensor vai direto ao computador de bordo, sem passar pelo PX4.</figcaption></figure>
+
+<h2>O sensor e o cabo</h2>
+<p>O modelo <a href="https://docs.px4.io/main/en/sim_gazebo_gz/vehicles#x500-quadrotor-with-2d-lidar"><code>x500_lidar_2d</code></a> leva um lidar que mede distâncias em um plano: 1080 raios, 30 vezes por segundo, em um arco de 270°. Os 90° de trás são cegos. Guarde esse detalhe.</p>
+<p>Os arquivos Docker já estão prontos. No <code>compose.yaml</code>, procure:</p>
+<table>
+<tr><th>O quê</th><th>Por quê</th></tr>
+<tr><td>Serviço <code>lidar</code></td><td>Roda o <a href="https://docs.ros.org/en/jazzy/p/ros_gz_bridge/"><code>ros_gz_bridge</code></a>, que traduz o tópico do Gazebo para <code>/scan</code>. Faz o papel do driver do sensor, por isso está nas redes <code>voo</code> e <code>bordo</code></td></tr>
+<tr><td><code>GZ_PARTITION</code></td><td>O Gazebo só conversa dentro da mesma <a href="https://gazebosim.org/api/transport/13/envvars.html">partição</a>, e o padrão inclui o nome da máquina. Cada container seria uma ilha</td></tr>
+<tr><td><code>DECLINACAO</code></td><td>Corrige a bússola. Explico a seguir</td></tr>
+</table>
+<p>No seu <code>.env</code>, deixe estas três linhas, trocando as que já existirem:</p>
+<pre class="saida"><code>MUNDO=walls
+DRONE=x500_lidar_2d
+DECLINACAO=24</code></pre>
+<pre><code>docker compose up -d --build --remove-orphans
+docker compose exec ros2 /ros_entrypoint.sh bash</code></pre>
+<p>No shell do ROS 2, confira se o drone já enxerga:</p>
+<pre><code>ros2 topic hz /scan</code></pre>
+<pre class="saida"><code>average rate: 29.9</code></pre>
+
+<h2>A bússola que ninguém tinha notado</h2>
+<p>A bússola aponta para o norte <em>magnético</em>. A diferença até o norte verdadeiro, a <strong>declinação</strong>, é de uns −21° em São Paulo. O PX4 a desconta, mas o Gazebo Harmonic a simula <a href="https://github.com/gazebosim/gz-sim/pull/2460">com os eixos trocados</a>, e no nosso conjunto ela chega espelhada. O erro dobra: aqui medi <strong>45°</strong> entre a proa real e a que o PX4 informava.</p>
+<p>Os seus voos anteriores foram bem porque a rota só usava posição, que vem do GPS. O lidar é diferente: ele diz “muro a 4 m, <em>à minha frente</em>”. Com a proa errada, o muro vai parar no lugar errado do mapa. No meu primeiro teste, ele apareceu inteiro e torto.</p>
+<p class="nota">O 24 vale para a região de São Paulo. Para outro lugar, veja <a href="../reference/mapa-do-stack.html#percepcao">como medir</a>.</p>
+
+<h2>Do raio ao mapa</h2>
+<p>Cada raio traz um ângulo e uma distância. Para virar um ponto do mapa, precisa de mais duas coisas: <strong>onde</strong> o drone está e <strong>para onde</strong> aponta.</p>
+<figure><svg viewBox="0 0 560 330" role="img" aria-label="A proa é medida do norte, no sentido horário. O ângulo do raio é medido do nariz, no sentido anti-horário. Atrás do drone há um setor cego de 90 graus." font-family="Charter,Georgia,serif" font-size="14" style="width:100%;height:auto">
+<path d="M200 200 165 330A135 135 0 0 1 70 165Z" fill="#a8431f" opacity=".14"/>
+<g stroke="#22252a" fill="none"><path d="M200 200V40" stroke-dasharray="4 4"/><path d="M200 200H400" stroke-dasharray="4 4"/><path d="M200 200 330 125" stroke-width="3"/></g>
+<path d="M200 200 255 49" stroke="#a8431f" stroke-width="2"/><circle cx="255" cy="49" r="5" fill="#a8431f"/>
+<path d="M200 130A70 70 0 0 1 260.6 165" fill="none" stroke="#2c6e49" stroke-width="2"/>
+<path d="M286.6 150A100 100 0 0 0 234.2 106" fill="none" stroke="#a8431f" stroke-width="2"/>
+<circle cx="200" cy="200" r="9" fill="#22252a"/>
+<text x="200" y="30" text-anchor="middle">norte</text><text x="408" y="205">leste (0° na matemática)</text>
+<text x="338" y="122" font-weight="600">nariz</text><text x="266" y="46" fill="#a8431f">muro, a “distancia” metros</text>
+<text x="272" y="98" fill="#a8431f">angulo (anti-horário)</text><text x="188" y="128" text-anchor="end" fill="#2c6e49">proa (horário)</text>
+<text x="112" y="250" text-anchor="middle" fill="#a8431f">cego</text></svg>
+<figcaption>Duas convenções opostas: a proa do PX4 parte do norte e gira no sentido horário. O <a href="https://docs.ros.org/en/jazzy/p/sensor_msgs/msg/LaserScan.html">ângulo do raio</a> parte do nariz e gira no anti-horário.</figcaption></figure>
+<p>Crie <code>ros2/mapa.py</code> e complete o <code>TODO</code>:</p>
+<pre data-arquivo="mapa.py"><code>import math
+
+from planejador import MARGEM, PASSO, PROIBIDO
+
+ALCANCE = 10  # m; mais longe, um raio inclinado pode bater no chão
+SALTO = 8  # usa 1 a cada 8 raios: um a cada 2 graus
+
+
+def raio_para_mundo(angulo, distancia, leste, norte, proa):
+    """Onde o raio bateu: (leste, norte). Ângulos em radianos."""
+    direcao = 0  # TODO: direção do raio, a partir do leste, anti-horária
+    return (
+        leste + distancia * math.cos(direcao),
+        norte + distancia * math.sin(direcao),
+    )
+
+
+def marca(ponto):
+    """Proíbe as células a menos de MARGEM do ponto."""
+    centro_l, centro_n = (round(v / PASSO) for v in ponto)
+    raio = math.ceil(MARGEM / PASSO)
+    for l in range(centro_l - raio, centro_l + raio + 1):
+        for n in range(centro_n - raio, centro_n + raio + 1):
+            celula = (l * PASSO, n * PASSO)
+            if math.dist(celula, ponto) &lt;= MARGEM:
+                PROIBIDO.add(celula)
+
+
+def anota(scan, leste, norte, proa):
+    """Põe no mapa tudo o que esta varredura viu."""
+    for i in range(0, len(scan.ranges), SALTO):
+        distancia = scan.ranges[i]
+        if scan.range_min &lt; distancia &lt; ALCANCE:  # inf = nada no caminho
+            angulo = scan.angle_min + i * scan.angle_increment
+            marca(raio_para_mundo(angulo, distancia, leste, norte, proa))
+
+
+if __name__ == "__main__":  # testa sem drone
+    casos = [  # ângulo do raio, proa, onde o muro está
+        ("nariz a leste, raio à frente", 0, math.pi / 2, (4, 0)),
+        ("nariz a leste, raio à esquerda", math.pi / 2, math.pi / 2, (0, 4)),
+        ("nariz ao norte, raio à frente", 0, 0, (0, 4)),
+        ("nariz ao norte, raio à esquerda", math.pi / 2, 0, (-4, 0)),
+    ]
+    for nome, angulo, proa, certo in casos:
+        l, n = raio_para_mundo(angulo, 4, 0, 0, proa)
+        ok = math.dist((l, n), certo) &lt; 0.01
+        print("ok  " if ok else "ERRO", nome, f"-&gt; leste {l:.1f}, norte {n:.1f}")</code></pre>
+<p>No <code>ros2/planejador.py</code>, a busca deixa de conhecer os muros. São três trocas. No topo, antes de <code>MUROS</code>:</p>
+<pre data-arquivo="planejador.py" data-troca="proibido"><code>PROIBIDO = set()  # células perto do que o lidar já viu</code></pre>
+<p>A função <code>livre</code> inteira:</p>
+<pre data-arquivo="planejador.py" data-troca="livre"><code>def livre(ponto):
+    """O lidar não viu nada perto deste ponto?"""
+    return max(abs(ponto[0]), abs(ponto[1])) &lt;= LIMITE and ponto not in PROIBIDO</code></pre>
+<p>E a partida, que agora muda a cada nova rota. Troque as três primeiras linhas de <code>a_estrela</code> e a função <code>planeja</code>:</p>
+<pre data-arquivo="planejador.py" data-troca="estrela"><code>def a_estrela(inicio=INICIO):
+    custo, veio_de = {inicio: 0.0}, {}
+    fila = [(estimativa(inicio), inicio)]</code></pre>
+<pre data-arquivo="planejador.py" data-troca="planeja"><code>def planeja(leste=0, norte=0):
+    """Devolve a rota a partir daqui: pontos (leste, norte, cima), em metros."""
+    inicio = (round(leste / PASSO) * PASSO, round(norte / PASSO) * PASSO)
+    return [(l, n, ALTURA) for l, n in a_estrela(inicio)[0]]</code></pre>
+<p>Rode até ver quatro <code>ok</code>:</p>
+<pre><code>python3 mapa.py</code></pre>
+<details><summary>Dica</summary><p>Comece com o raio à frente, <code>angulo</code> zero. Que conta leva a proa 90° (leste) para 0°, e a proa 0° (norte) para 90°?</p></details>
+<details><summary>Resposta</summary>
+<pre data-arquivo="mapa.py" data-troca="todo"><code>    direcao = math.pi / 2 - proa + angulo</code></pre>
+<p>O <code>π/2 − proa</code> passa da bússola para a matemática: é o seu velho NED → ENU, em ângulo. Depois soma-se o raio, que já gira no sentido certo.</p></details>
+<p class="nota"><code>MUROS</code> continua no arquivo só para o desenho. Se rodar <code>planejador.py</code> agora, a rota atravessa o muro. Está certo: ele ainda não o viu.</p>
+
+<h2>Ligue os olhos no voo</h2>
+<p>No <code>ros2/voo.py</code>, troque o import do planejador por:</p>
+<pre data-arquivo="voo.py" data-troca="import"><code>from sensor_msgs.msg import LaserScan
+
+from mapa import anota
+from planejador import ALTURA, livre, planeja</code></pre>
+<p>No <code>__init__</code>, antes do timer:</p>
+<pre data-arquivo="voo.py" data-troca="init"><code>        self.scan = None
+        self.create_subscription(
+            LaserScan, "/scan", self.recebe_scan, qos_profile_sensor_data
+        )</code></pre>
+<p>Em <code>recebe_pos</code>, acrescente a proa. E crie dois métodos novos:</p>
+<pre data-arquivo="voo.py" data-troca="proa"><code>        self.proa = m.heading</code></pre>
+<pre data-arquivo="voo.py" data-troca="metodos"><code>    def recebe_scan(self, m):
+        self.scan = m
+
+    def ve(self):
+        """Anota o que o lidar viu. Se a rota foi barrada, faz outra."""
+        norte, leste, baixo = self.pos
+        if self.scan is None or -baixo &lt; ALTURA - 2:
+            return  # perto do chão, o próprio chão parece muro
+        anota(self.scan, leste, norte, self.proa)
+        if not all(livre((l, n)) for l, n, _ in self.rota[self.atual :]):
+            self.rota, self.atual = planeja(leste, norte), 0
+            self.get_logger().info(
+                f"rota barrada, nova com {len(self.rota)} pontos",
+                throttle_duration_sec=2.0,
+            )</code></pre>
+<p>Por fim, em <code>ciclo</code>, chame-o logo <strong>antes</strong> de calcular o <code>alvo</code>:</p>
+<pre data-arquivo="voo.py" data-troca="ve"><code>        self.ve()</code></pre>
+
+<h2>Voe</h2>
+<pre><code>python3 voo.py</code></pre>
+<p>São cerca de dois minutos. Com o mapa pronto da lição 8, a sua rota tinha 32,7 m. Palpite antes: agora será igual, menor ou maior?</p>
+<details><summary>Resposta</summary>
+<p>Bem maior: uns 80 m aqui. O drone trata o que nunca viu como livre. Visto da partida, o caminho pelo sul parece o mais curto, então ele vai por lá, descobre que o muro do sul fecha o corredor e dá a volta por fora, até entrar pelo norte.</p>
+<p>O A* não errou. Ele achou a melhor rota <em>para o que se sabia</em> em cada momento. Explorar custa caminho.</p></details>
+
+<h2>Três testes de estrada</h2>
+<p>Antes de cada um, recomece a simulação e espere o QGroundControl ficar pronto:</p>
+<pre><code>docker compose up -d --force-recreate sim lidar</code></pre>
+<h3>1. O ponto cego</h3>
+<p>No primeiro voo, o nariz ficou o tempo todo virado para leste. Voe outra vez e observe o trecho em que ele volta <strong>para oeste</strong>, depois de contornar o muro do sul. O que ameaça o drone ali?</p>
+<details><summary>Resposta</summary>
+<p>Ele voa de costas, para dentro dos 90° cegos. O muro à frente do movimento só aparece no mapa quando já está perto demais. Nos meus voos, o centro do drone passou a 0,2 m do muro, e em um deles bateu.</p>
+<p>Você já pilota assim: vira o drone para onde vai. No <code>TrajectorySetpoint</code>, troque <code>yaw=NAN</code> por <code>yaw=self.para_onde_vou()</code> e crie:</p>
+<pre data-arquivo="voo.py" data-troca="nariz"><code>    def para_onde_vou(self):
+        """Proa que aponta o nariz 2 m adiante na rota."""
+        l, n, _ = self.rota[min(self.atual + 4, len(self.rota) - 1)]
+        norte, leste, _ = self.pos
+        if math.dist((l, n), (leste, norte)) &lt; 1.0:
+            return NAN  # perto demais para ter direção: mantém a proa
+        return math.atan2(l - leste, n - norte)</code></pre>
+<p>Com isso, a menor distância aqui subiu para 0,75 m.</p></details>
+<h3>2. O obstáculo surpresa</h3>
+<p>Com o nariz corrigido, inicie o voo. Uns 15 segundos depois, em outro terminal, ponha uma parede no caminho:</p>
+<pre id="caixa"><code>docker compose exec sim gz service -s /world/walls/create --reqtype gz.msgs.EntityFactory --reptype gz.msgs.Boolean --timeout 3000 --req 'name: "surpresa", sdf: "&lt;sdf version=\"1.9\"&gt;&lt;model name=\"surpresa\"&gt;&lt;static&gt;true&lt;/static&gt;&lt;pose&gt;12 -13 5 0 0 0&lt;/pose&gt;&lt;link name=\"l\"&gt;&lt;collision name=\"c\"&gt;&lt;geometry&gt;&lt;box&gt;&lt;size&gt;1 5 10&lt;/size&gt;&lt;/box&gt;&lt;/geometry&gt;&lt;/collision&gt;&lt;visual name=\"v\"&gt;&lt;geometry&gt;&lt;box&gt;&lt;size&gt;1 5 10&lt;/size&gt;&lt;/box&gt;&lt;/geometry&gt;&lt;/visual&gt;&lt;/link&gt;&lt;/model&gt;&lt;/sdf&gt;"'</code></pre>
+<p>Na lição 8, isso seria uma batida. Agora ele contorna.</p>
+<h3>3. O lidar se cala</h3>
+<p>Com o drone em voo, no trecho inicial, desligue o sensor. Palpite antes: ele para, volta ou segue?</p>
+<pre><code>docker compose kill lidar</code></pre>
+<details><summary>Resposta</summary>
+<p>Segue, e pior do que cego. <code>self.scan</code> guarda a última varredura, e o nó a anota de novo a cada ciclo, a partir de cada nova posição. O muro velho anda junto com o drone e enche o mapa de <strong>paredes fantasmas</strong>. Nos meus testes, o planejador acabou cercado: <code>não existe rota</code>.</p>
+<p>É a regra da lição 10: um valor sem idade é um palpite.</p></details>
+
+<h2>Conserte: a idade da varredura</h2>
+<p>Você já fez isso para a posição, contando ciclos. A novidade é a reação. No enlace mudo, o nó <em>sai</em>. Aqui o PX4 continua ouvindo você, e só os olhos falharam. Então basta <strong>parar no lugar</strong>, e seguir quando o lidar voltar.</p>
+<p><strong>Escreva em <code>voo.py</code></strong>: sem varredura nova há mais de 10 ciclos, não chame <code>ve</code>, e mande como alvo a posição em que o drone estava quando ficou cego.</p>
+<details><summary>Dica</summary><p>Guarde a posição <em>uma vez só</em>, ao ficar cego. Se o alvo for sempre a posição atual, o drone deriva com o vento. E, parado, ele não pode avançar na rota.</p></details>
+<details><summary>Resposta</summary>
+<pre data-arquivo="voo.py" data-troca="idade-init"><code>        self.ciclos_sem_scan = 0              # em __init__
+        self.parado = None</code></pre>
+<pre data-arquivo="voo.py" data-troca="idade-scan"><code>        self.ciclos_sem_scan = 0              # em recebe_scan</code></pre>
+<p>Em <code>ciclo</code>, no lugar de <code>self.ve()</code> e da linha do <code>alvo</code>:</p>
+<pre data-arquivo="voo.py" data-troca="idade-ciclo"><code>        self.ciclos_sem_scan += 1
+        if self.ciclos_sem_scan &lt;= 10:
+            self.ve()
+            self.parado = None
+        elif self.parado is None:
+            self.get_logger().error("lidar mudo, parando")
+            self.parado = self.pos
+        alvo = self.parado or enu_para_ned(*self.rota[self.atual])</code></pre>
+<p>E, no passo 4:</p>
+<pre data-arquivo="voo.py" data-troca="idade-chegou"><code>        if not self.parado and math.dist(self.pos, alvo) &lt; 1.0:</code></pre></details>
+<p>Repita o teste 3. O drone deve parar em cerca de 1 segundo. Religue o sensor, e ele termina a rota:</p>
+<pre><code>docker compose start lidar</code></pre>
+
+<h2>O que ainda falta para um drone real</h2>
+<ul>
+<li><strong>O mapa só cresce.</strong> Uma pessoa que passa vira um muro permanente. Sistemas reais também apagam.</li>
+<li><strong>O lidar vê um plano.</strong> Um galho acima ou abaixo dele não existe. Por isso há câmeras de profundidade e lidars 3D.</li>
+<li><strong>O PX4 não ajuda aqui.</strong> Ele tem a <a href="https://docs.px4.io/main/en/computer_vision/collision_prevention">Collision Prevention</a>, mas ela atua no modo Position, para proteger o piloto. Em Offboard, a responsabilidade é do seu código.</li>
+</ul>
+
+<h2>Versione</h2>
+<pre><code>git add . && git commit -m "Percepção: lidar, mapa em voo e replanejamento"</code></pre>
+
+<h2>Teste a memória</h2>
+<div class="quiz" data-quiz='[
+{"p":"Por que a bússola errada só apareceu agora?","o":["O lidar interfere na bússola","A rota antiga dispensava proa","O muro desvia o campo"],"c":1,"e":"Posição vem do GPS. Só ao transformar raios em pontos do mapa a proa passou a importar."},
+{"p":"O lidar se cala. Por que parar, e não sair do nó?","o":["O enlace ainda está bom","O PX4 enxerga o muro","O Return exige o lidar"],"c":0,"e":"O drone obedece aos alvos. Sair acionaria um Return desnecessário."},
+{"p":"O enlace cai 5 s e volta, com um nó que não sai. E então?","o":["O PX4 pousa ali mesmo","O PX4 mantém o Return","O PX4 retoma o Offboard"],"c":2,"e":"Lição 10: o failsafe é temporário, e o modo pedido continua guardado."},
+{"p":"Por que a rota sem mapa ficou tão longa?","o":["O desconhecido conta como livre","A margem cresce durante voo","O lidar reduz a velocidade"],"c":0,"e":"Ele aposta no caminho curto e só descobre o bloqueio ao chegar perto."}
+]'></div>
+
+<h2>Leitura recomendada</h2>
+<p><a href="https://docs.px4.io/main/en/computer_vision/collision_prevention">PX4: Collision Prevention</a>. Mostra como o próprio PX4 usa um lidar e trata setores sem dados: por padrão, ele não deixa voar para onde não enxerga.</p>
+
+<h2>Traga para a conversa</h2>
+<p>Volte ao Claude Code com o seu conserto e qualquer dúvida. E responda sem consultar: o drone vê um muro 4 m à esquerda. Que três informações você precisa para marcá-lo no mapa, e de onde vem cada uma?</p>
+<footer>Testado em 26/12/2026 com PX4 v1.18.0 e Gazebo Harmonic, em Linux com RTX 3060, sem janela e sem QGroundControl. Tempos e distâncias variam a cada voo.</footer>
+</main></body></html>

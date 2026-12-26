@@ -29,6 +29,8 @@ cp -n .env.example .env</code></pre>
 <li>A cada login, permita que os containers abram janelas:</li>
 </ol>
 <pre><code>xhost +local:</code></pre>
+<p>Se o QGroundControl disser <code>could not connect to display :0</code>, ignore a menção a <code>xcb-cursor0</code>. Ou faltou o <code>xhost</code>, ou o seu grupo não é o 1000. Nesse caso, ponha <code>GRUPO=</code> no <code>.env</code>, com o número que <code>id -g</code> mostrar.</p>
+<p class="nota">Testado em 26/12/2026, no Ubuntu 26.04 com Wayland e RTX 3060.</p>
 <p>Confira se a GPU está desenhando com <code>nvidia-smi</code>: o Gazebo deve aparecer na lista.</p>
 
 <h2>Mac com Apple Silicon</h2>

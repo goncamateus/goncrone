@@ -32,6 +32,10 @@
   O que o PX4 faz quando algo falha, e como a conexão é detectada. Usar para: failsafes e perda de link.
 - [Gazebo Harmonic](https://gazebosim.org/docs/harmonic/)
   Documentação do simulador. Usar para: mundos SDF, sensores e problemas de renderização.
+- [PX4: Collision Prevention](https://docs.px4.io/main/en/computer_vision/collision_prevention) e [Gazebo Vehicles](https://docs.px4.io/main/en/sim_gazebo_gz/vehicles)
+  Sensores de distância no PX4 e modelos com lidar ou câmera. Usar para: percepção.
+- [ros_gz_bridge](https://docs.ros.org/en/jazzy/p/ros_gz_bridge/) e [LaserScan](https://docs.ros.org/en/jazzy/p/sensor_msgs/msg/LaserScan.html)
+  Do sensor simulado ao tópico ROS 2, e a convenção dos ângulos. Usar para: qualquer sensor do Gazebo no ROS 2.
 
 ## Wisdom (Communities)
 

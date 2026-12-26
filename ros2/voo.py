@@ -11,8 +11,10 @@ from px4_msgs.msg import (
     VehicleLocalPosition,
     VehicleStatus,
 )
+from sensor_msgs.msg import LaserScan
 
-from planejador import planeja
+from mapa import anota
+from planejador import ALTURA, livre, planeja
 
 NAN = float("nan")
 
@@ -28,9 +30,12 @@ class Voo(Node):
         self.atual = 0  # índice do ponto que estamos buscando
         self.ciclos = 0
         self.ciclos_sem_pos = 0
+        self.ciclos_sem_lidar = 0
         self.pos = None
+        self.proa = None
         self.status = None
         self.no_comando = False
+        self.scan = None
 
         self.modo = self.create_publisher(
             OffboardControlMode, "/fmu/in/offboard_control_mode", 10
@@ -53,6 +58,9 @@ class Voo(Node):
             self.recebe_status,
             qos_profile_sensor_data,
         )
+        self.create_subscription(
+            LaserScan, "/scan", self.recebe_scan, qos_profile_sensor_data
+        )
         # 10 vezes por segundo, em um relógio que nunca volta no tempo
         self.create_timer(
             0.1, self.ciclo, clock=Clock(clock_type=ClockType.STEADY_TIME)
@@ -60,23 +68,56 @@ class Voo(Node):
 
     def recebe_pos(self, m):
         self.pos = [m.x, m.y, m.z]  # NED
+        self.proa = m.heading
         self.ciclos_sem_pos = 0
 
     def recebe_status(self, m):
         self.status = m
 
+    def recebe_scan(self, mensagem):
+        self.scan = mensagem
+        self.ciclos_sem_lidar = 0
+
+    def para_onde_vou(self):
+        """Proa que aponta o nariz 2 m adiante na rota."""
+        l, n, _ = self.rota[min(self.atual + 4, len(self.rota) - 1)]
+        norte, leste, _ = self.pos
+        if math.dist((l, n), (leste, norte)) < 1.0:
+            return NAN  # perto demais para ter direção: mantém a proa
+        return math.atan2(l - leste, n - norte)
+
+    def ve(self):
+        """Anota o que o lidar viu. Se a rota foi barrada, faz outra."""
+        norte, leste, baixo = self.pos
+        if self.scan is None or -baixo < ALTURA - 2:
+            return  # perto do chão, o próprio chão parece muro
+        anota(self.scan, leste, norte, self.proa)
+        if not all(
+            livre((leste_, norte_)) for leste_, norte_, _ in self.rota[self.atual :]
+        ):
+            self.rota, self.atual = planeja(leste, norte), 0
+            self.get_logger().info(
+                f"rota barrada, nova com {len(self.rota)} pontos",
+                throttle_duration_sec=2.0,
+            )
+
     def ciclo(self):
         if self.pos is None or self.status is None:
             return
         # 1. Prova de vida e alvo, em todo ciclo
-        alvo = enu_para_ned(*self.rota[self.atual])
+        self.ciclos_sem_lidar += 1
         self.modo.publish(OffboardControlMode(position=True))
+        self.ve()
+        alvo = enu_para_ned(*self.rota[self.atual])
+        if self.ciclos_sem_lidar > 10:
+            self.get_logger().info("LIDAR mudo, pairando...")
+            return
         self.alvo.publish(
             TrajectorySetpoint(
                 position=alvo,
                 velocity=[NAN] * 3,
                 acceleration=[NAN] * 3,
-                yaw=NAN,
+                yaw=self.para_onde_vou(),
                 yawspeed=NAN,
             )
         )

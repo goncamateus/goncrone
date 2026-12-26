@@ -1,15 +1,5 @@
 # Notas
 
-## RETOMAR AQUI (escrito em 2026-12-26, no Mac)
-O usuário trocou para um computador com GPU, porque o Mac fica pesado. Lições 1 a 10 concluídas. Apague esta seção quando a lição 11 for entregue.
-
-1. Descobrir a máquina (WSL2 ou Linux com NVIDIA) e conferir o `.env`: ele não vai para o Git. Guia em `reference/maquinas.html`.
-2. Subir com `docker compose up -d --build --remove-orphans`. As redes `voo` e `bordo` e o serviço `enlace` são novos e só foram testados no Mac. Conferir com `docker compose exec sim px4-uxrce_dds_client status`: deve dizer `Running, connected`, Agent IP 10.41.0.10.
-3. Preparar a lição 11, percepção: um sensor de distância no drone, para o ROS 2 ver o muro no lugar do mapa fixo de `ros2/planejador.py`. Nada foi pesquisado nem testado ainda. A decidir com teste: qual modelo do PX4 com lidar ou câmera de profundidade roda bem com a GPU, e como levar o dado do Gazebo ao ROS 2, que agora está em outra rede (`bordo`).
-4. Ideias a retomar na lição: leitura velha de obstáculo é palpite (regra da idade, lição 10); o failsafe é temporário e o modo pedido fica guardado (cobrar de novo, ver registro 0011).
-5. O `voo.py` dele conta ciclos sem posição (mais de 10, a 10 Hz). Se a frequência do timer mudar, esse limite muda junto.
-6. Testar sempre com `-p uavteste`. Se o projeto dele estiver no ar, trocar também as portas e a sub-rede 10.41.0.0/24.
-
 ## Preferências
 - Lições em português, sessões de 1 a 2 h (cabe uma lição e prática longa no terminal).
 - Quer entender os Dockerfiles, não só executá-los. Já é confortável com Docker: não explicar camadas ou volumes; explicar decisões (base, rede, GPU, display, entrypoint).
@@ -81,3 +71,12 @@ O usuário trocou para um computador com GPU, porque o Mac fica pesado. Lições
 - 2026-12-26, no Mac (Apple Silicon): primeiro build real do bloco `tela` + `.arm`. O QGC morria (código 133) por falta de `libsm6` e `libice6` no `Dockerfile.arm`; a mensagem do Qt culpa `xcb-cursor0`, que estava lá. Corrigido e testado isolado: o QGC fica de pé. Voo completo e Switch Pro no Mac: ainda não testados.
 - Lição 10 (redes separadas, `enlace/enlace.py`) entregue em 2026-12-26, testada no Mac com `-p uavteste`, sem QGC (`NAV_DLL_ACT=0`) e sem piloto. O repassador é em Python porque `netem` depende do kernel (existe no Docker do Mac; no WSL2 não verificado). Medido: limpo 36 s, atraso 300 ms 56 s, perda 30% ~50 s, corte 3 s retoma sozinho, corte 10 s vai a Return e retoma Offboard 18 s após a queda. Conserto (idade da posição > 1 s, sair) testado.
 - O exercício é o conserto em `ros2/voo.py`; não aplicar por ele. WSL2 e Linux: lição 10 não testada.
+- Lição 11 (percepção com lidar 2D) entregue em 2026-12-26, preparada e testada no Linux nativo do usuário (Ubuntu 26.04, RTX 3060, Docker Engine). Voos sem janela e sem QGC (`NAV_DLL_ACT=0`). Os blocos de código da lição foram extraídos do HTML e voados: 3 voos completos, ~80 m, ~105 s, mínimo de 0,81 a 0,87 m do muro. Com o sim sem janela, ~70% de um núcleo.
+- O lidar vai do Gazebo ao ROS 2 pelo serviço `lidar` (`ros_gz_bridge`), nas redes `voo` e `bordo`. O PX4 v1.18 não publica `obstacle_distance` em `/fmu/out`. `GZ_PARTITION` igual nos dois containers é obrigatório.
+- Bússola: no PX4 v1.18 com Harmonic, a componente leste do campo chega espelhada, e a proa erra cerca do dobro da declinação (45° em São Paulo, 6° em Zurique, medidos). Corrigido com `EKF2_DECL_TYPE=0` e `EKF2_MAG_DECL=${DECLINACAO}`; 24 para São Paulo. Rever ao trocar a versão do PX4 ou do Gazebo.
+- Com o nariz fixo a leste, o trecho para oeste cai no setor cego de 90° (0,16 a 0,29 m do muro, uma batida). Sem a regra da idade, a varredura velha vira paredes fantasmas e termina em `não existe rota`.
+- O usuário precisa ajustar o próprio `.env`: `MUNDO=walls`, `DRONE=x500_lidar_2d`, `DECLINACAO=24`.
+- O `voo.py` dele conta ciclos a 10 Hz; se a frequência do timer mudar, os limites mudam junto.
+- Para testes em paralelo: uma cópia do projeto por `-p uavtesteN`, com sub-rede, `UXRCE_DDS_AG_IP` e porta 8000 próprias. Quatro simulações juntas rodam bem nesta máquina.
+- Próximas opções: mapa que também apaga; câmera de profundidade ou lidar 3D; ver o mapa no RViz ou Foxglove; missão final.
+- Linux com Wayland: o socket do Xwayland é `srwxrwxr-x 1000:1000`, e o QGC (`piloto`, uid 1001) levava `Permission denied`, com a mensagem enganosa do Qt sobre `xcb-cursor0`. Corrigido com `group_add` em `compose.linux.yaml`. Janelas do QGC e do Gazebo testadas, na GPU.

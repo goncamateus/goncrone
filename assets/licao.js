@@ -30,6 +30,7 @@ document.querySelectorAll('.quiz').forEach(div => {
 });
 
 // <mapa-stack foco="px4,gazebo"></mapa-stack>: sem foco, tudo aparece em destaque.
+// Com o atributo lidar, mostra também o caminho do sensor até o ROS 2 (lição 11).
 customElements.define('mapa-stack', class extends HTMLElement {
   connectedCallback() {
     const foco = (this.getAttribute('foco') || '').split(',').filter(Boolean);
@@ -50,6 +51,7 @@ customElements.define('mapa-stack', class extends HTMLElement {
       ${fio('ros2', 'agent', 605, 78, 605, 144, 617, 116, ['DDS'], 'start')}
       ${fio('agent', 'px4', 498, 185, 427, 195, 463, 228, ['XRCE-DDS', 'UDP 8888'])}
       ${fio('px4', 'gazebo', 325, 252, 325, 310, 340, 278, ['sensores sobem,', 'motores descem'], 'start')}
+      ${this.hasAttribute('lidar') ? `<path d="M427 345H462V43H498" fill="none" stroke="#a8431f" stroke-width="2" marker-end="url(#s)"/><text x="472" y="300" font-size="13" fill="#a8431f">lidar, pelo ros_gz_bridge</text>` : ''}
     </svg></div>`;
   }
 });

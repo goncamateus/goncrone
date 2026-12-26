@@ -12,19 +12,12 @@ INICIO, DESTINO, ALTURA = (0, 0), (8.5, -6), 5
 PASSO = 0.5  # tamanho da célula da grade
 MARGEM = 0.8  # distância mínima até um muro
 LIMITE = 25  # a busca não sai deste quadrado
+PROIBIDO = set()  # células perto do que o lidar já viu
 
 
 def livre(ponto):
-    """O ponto p está a mais de MARGEM de todos os muros?"""
-    if max(abs(ponto[0]), abs(ponto[1])) > LIMITE:
-        return False
-    for (centro_l, centro_n), (tamanho_l, tamanho_n) in MUROS:
-        if (
-            abs(ponto[0] - centro_l) <= tamanho_l / 2 + MARGEM
-            and abs(ponto[1] - centro_n) <= tamanho_n / 2 + MARGEM
-        ):
-            return False
-    return True
+    """O lidar não viu nada perto deste ponto?"""
+    return max(abs(ponto[0]), abs(ponto[1])) <= LIMITE and ponto not in PROIBIDO
 
 
 def estimativa(ponto):
@@ -40,9 +33,9 @@ def vizinhos(ponto):
                 yield vertice
 
 
-def a_estrela():
-    custo, veio_de = {INICIO: 0.0}, {}
-    fila = [(estimativa(INICIO), INICIO)]
+def a_estrela(inicio=INICIO):
+    custo, veio_de = {inicio: 0.0}, {}
+    fila = [(estimativa(inicio), inicio)]
     fechados = set()
     while fila:
         _, p = heapq.heappop(fila)  # o mais promissor
@@ -63,9 +56,10 @@ def a_estrela():
     raise RuntimeError("não existe rota")
 
 
-def planeja():
-    """Devolve a rota: pontos (leste, norte, cima), em metros."""
-    return [(l, n, ALTURA) for l, n in a_estrela()[0]]
+def planeja(leste=0, norte=0):
+    """Devolve a rota a partir daqui: pontos (leste, norte, cima), em metros."""
+    inicio = (round(leste / PASSO) * PASSO, round(norte / PASSO) * PASSO)
+    return [(l, n, ALTURA) for l, n in a_estrela(inicio)[0]]
 
 
 if __name__ == "__main__":  # testa sem drone

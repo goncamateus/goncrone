@@ -14,4 +14,7 @@ x-janelas: &janelas
 
 services:
   sim: *janelas
-  qgc: *janelas
+  qgc:
+    <<: *janelas
+    group_add:
+      - "${GRUPO:-1000}" # dono do socket do display no host (id -g); o QGC não é root
