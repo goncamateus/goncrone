@@ -16,6 +16,7 @@ services:
       PX4_HOME_LAT: ${HOME_LAT:-47.397971}
       PX4_HOME_LON: ${HOME_LON:-8.546164}
       PX4_HOME_ALT: ${HOME_ALT:-0}
+      PX4_GZ_WORLD: ${MUNDO:-default} # cenário do Gazebo
     devices:
       - /dev/dxg
     volumes:

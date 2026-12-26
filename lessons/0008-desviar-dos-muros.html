@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>8. Desviar dos muros</title>
+<link rel="stylesheet" href="../assets/estilo.css"><script src="../assets/licao.js" defer></script>
+</head>
+<body><main>
+<p class="trilha">Lição 8 · Anterior: <a href="0007-seu-codigo-no-comando.html">Seu código no comando</a> · Consulta: <a href="../reference/mapa-do-stack.html">mapa do stack</a></p>
+<h1>Desviar dos muros</h1>
+<p class="lead">O destino está a 10 metros, atrás de um muro. Você vai escrever um planejador A* que encontra o caminho de 50 metros em volta, e ver o drone voar por ele.</p>
+<figure><mapa-stack foco="ros2,gazebo"></mapa-stack><figcaption>Mudam o cenário, no Gazebo, e o cérebro, no ROS 2. O PX4 continua igual.</figcaption></figure>
+
+<h2>Troque o cenário</h2>
+<p>O PX4 traz <a href="https://docs.px4.io/main/en/sim_gazebo_gz/worlds">mundos prontos</a>. O <code>walls</code> tem quatro muros de 15 m de altura. No <code>compose.yaml</code>, em <code>environment</code> do serviço <code>sim</code>, acrescente:</p>
+<pre><code>      PX4_GZ_WORLD: ${MUNDO:-default} # cenário do Gazebo</code></pre>
+<p>Escolha o mundo no <code>.env</code> e deixe o padrão no exemplo versionado:</p>
+<pre><code>printf '\nMUNDO=walls\n' >> .env
+printf '\nMUNDO=default\n' >> .env.example
+docker compose up -d</code></pre>
+<p>Os muros devem aparecer na janela do Gazebo.</p>
+
+<h2>Como o A* pensa</h2>
+<p>O terreno vira uma grade, e o drone passa de uma célula para a vizinha. O <a href="https://www.redblobgames.com/pathfinding/a-star/introduction.html">A*</a> sempre examina a célula com a menor soma:</p>
+<p><strong>o que já andei até aqui + o mínimo que ainda falta</strong></p>
+<p>A segunda parte é uma <em>estimativa</em>. Se ela nunca exagerar, a primeira rota encontrada é a mais curta que a grade permite.</p>
+<p>O drone não é um ponto, e nunca voa exatamente sobre a linha. Por isso engordamos cada muro com uma <strong>margem</strong> e proibimos a área toda.</p>
+
+<h2>Escreva o planejador</h2>
+<p>Crie <code>ros2/planejador.py</code>. Ele não conhece o ROS nem o PX4, então dá para testar sem voar.</p>
+<pre><code>import heapq
+import math
+
+# Muros do mundo "walls": centro e tamanho (leste, norte), em metros
+MUROS = [((5, 0), (1, 20)), ((-3, 5), (10, 1)),
+         ((13, -10), (17, 1)), ((12, 0), (1, 20))]
+INICIO, DESTINO, ALTURA = (0, 0), (8.5, -6), 5
+PASSO = 0.5       # tamanho da célula da grade
+MARGEM = 1.0      # distância mínima até um muro
+LIMITE = 25       # a busca não sai deste quadrado
+
+
+def livre(p):
+    """O ponto p está a mais de MARGEM de todos os muros?"""
+    if max(abs(p[0]), abs(p[1])) &gt; LIMITE:
+        return False
+    for (cl, cn), (tl, tn) in MUROS:
+        pass    # TODO 1: se p está dentro do muro engordado pela margem, return False
+    return True
+
+
+def estimativa(p):
+    """Quanto falta, no mínimo, de p até o destino."""
+    return 0    # TODO 2: a distância em linha reta até o DESTINO
+
+
+def vizinhos(p):
+    for dl in (-PASSO, 0, PASSO):
+        for dn in (-PASSO, 0, PASSO):
+            v = (p[0] + dl, p[1] + dn)
+            if v != p and livre(v):
+                yield v
+
+
+def a_estrela():
+    custo, veio_de = {INICIO: 0.0}, {}
+    fila = [(estimativa(INICIO), INICIO)]
+    fechados = set()
+    while fila:
+        _, p = heapq.heappop(fila)          # o mais promissor
+        if p == DESTINO:
+            caminho = [p]
+            while p in veio_de:             # refaz o caminho de trás para a frente
+                p = veio_de[p]
+                caminho.append(p)
+            return caminho[::-1], len(fechados)
+        if p in fechados:
+            continue
+        fechados.add(p)
+        for v in vizinhos(p):
+            novo = custo[p] + math.dist(p, v)
+            if novo &lt; custo.get(v, math.inf):
+                custo[v], veio_de[v] = novo, p
+                heapq.heappush(fila, (novo + estimativa(v), v))
+    raise RuntimeError('não existe rota')
+
+
+def planeja():
+    """Devolve a rota: pontos (leste, norte, cima), em metros."""
+    return [(l, n, ALTURA) for l, n in a_estrela()[0]]
+
+
+if __name__ == '__main__':                  # testa sem drone
+    caminho, visitados = a_estrela()
+    total = sum(math.dist(a, b) for a, b in zip(caminho, caminho[1:]))
+    print(f'{total:.1f} m, {visitados} células visitadas')
+    for n in range(16, -14, -1):
+        print(''.join(
+            'I' if (l, n) == INICIO else
+            'o' if any(math.dist((l, n), c) &lt; 0.6 for c in caminho) else
+            '#' if any(abs(l - cl) &lt;= tl / 2 and abs(n - cn) &lt;= tn / 2
+                       for (cl, cn), (tl, tn) in MUROS) else
+            '.' for l in range(-14, 26)))</code></pre>
+<p>Complete os dois <code>TODO</code> e rode, no shell do ROS 2, até o mapa fazer sentido:</p>
+<pre><code>python3 planejador.py</code></pre>
+<details><summary>Mapa esperado</summary>
+<pre class="saida"><code>50.3 m, 4056 células visitadas
+..................ooo...................
+.................ooooo..................
+................o..#.o....#.............
+...............o...#.o....#.............
+..............o....#.o....#.............
+.....ooooooooo.....#.o....#.............
+....oo.............#.o....#.............
+....oo###########..#.o....#.............
+....oo.............#.o....#.............
+.....o.............#.o....#.............
+......o............#.o....#.............
+.......oooo........#.o....#.............
+...........oooI....#.o....#.............
+...................#.o....#.............
+...................#.o....#.............
+...................#.o....#.............
+...................#.oo...#.............
+...................#..o...#.............
+...................#..oo..#.............
+...................#......#.............
+...................#......#.............
+...................#......#.............
+...................#################....</code></pre>
+<p>Norte para cima, <code>I</code> é o início. Se a rota atravessa um <code>#</code>, revise o <code>TODO 1</code>.</p></details>
+<details><summary>Resposta do TODO 1</summary>
+<pre><code>        if abs(p[0] - cl) &lt;= tl / 2 + MARGEM and abs(p[1] - cn) &lt;= tn / 2 + MARGEM:
+            return False</code></pre>
+<p>A distância ao centro, em cada eixo, comparada com a metade do muro mais a margem.</p></details>
+<details><summary>Resposta do TODO 2</summary>
+<pre><code>    return math.dist(p, DESTINO)</code></pre>
+<p>Nenhum caminho é mais curto que a linha reta, então ela nunca exagera.</p></details>
+
+<h2>Voe</h2>
+<p>No <code>ros2/voo.py</code>, apague a sua função <code>planeja()</code> e acrescente, junto dos outros imports:</p>
+<pre><code>from planejador import planeja</code></pre>
+<pre><code>python3 voo.py</code></pre>
+<p>O drone contorna os muros, entra no corredor e pousa dentro dele, em cerca de um minuto.</p>
+<p>Na lição 7 ele passava de 10 m/s. Agora vai devagar, e você não mexeu em velocidade: os pontos estão a meio metro um do outro, e o alvo só avança quando ele chega perto. Alvo próximo, voo calmo.</p>
+
+<h2>Três experimentos</h2>
+<h3>1. Sem estimativa</h3>
+<p>Faça o <code>TODO 2</code> devolver <code>0</code> e rode só o planejador. O que muda: a rota ou o trabalho?</p>
+<details><summary>Resposta</summary><p>O trabalho. A rota tem os mesmos 50,3 m, mas ele visita 8951 células em vez de 4056. Sem estimativa, o A* vira o algoritmo de Dijkstra, que procura para todos os lados. Desfaça a troca.</p></details>
+<h3>2. Aperte a margem</h3>
+<p>Entre os dois muros mais próximos do início há uma fresta de 2,5 m. Mude <code>MARGEM</code> para <code>0.8</code> e veja o mapa.</p>
+<details><summary>Resposta</summary><p>A fresta se abre, e a rota cai de 50,3 m para 32,7 m. O preço: nos meus voos, o centro do drone passou a 0,8 m de um muro, contra 1,4 m antes. Descontando as hélices, sobra pouco. Com vento ou GPS ruim, não sobraria. A margem é uma decisão de risco, não de programação.</p></details>
+<h3>3. Sem planejador</h3>
+<p>No fim de <code>planeja()</code>, troque o <code>return</code> por uma linha reta e voe. Palpite antes.</p>
+<pre><code>    return [(*INICIO, ALTURA), (*DESTINO, ALTURA)]</code></pre>
+<details><summary>Resposta</summary><p>Ele bate no muro e perde o controle. O PX4 cumpriu a ordem: não havia sensor de obstáculo, e ele <strong>não sabe que o muro existe</strong>. Só o seu planejador sabia. Encerre o nó com <kbd>Ctrl</kbd>+<kbd>C</kbd>, desfaça a troca e recomece a simulação:</p></details>
+<pre><code>docker compose up -d --force-recreate</code></pre>
+<p class="nota">Isso recria todos os containers, então abra de novo o shell do ROS 2. Os dados do QGroundControl ficam no volume.</p>
+
+<h2>O que este planejador não faz</h2>
+<p>Ele confia em um mapa pronto e correto. Um obstáculo novo, uma pessoa ou um galho, passa despercebido. Para isso o drone precisa <em>enxergar</em>, com câmera de profundidade ou lidar, e replanejar em voo. A estrutura continua a mesma: muda de onde vem a lista de muros.</p>
+
+<h2>Versione</h2>
+<p>O Python do container cria uma pasta de cache em <code>ros2/</code>. Ela não vai para o Git:</p>
+<pre><code>printf '\n__pycache__/\n' >> .gitignore</code></pre>
+<pre><code>git add . && git commit -m "Planejador A* com desvio de muros"</code></pre>
+
+<h2>Teste a memória</h2>
+<div class="quiz" data-quiz='[
+{"p":"O que acontece se a estimativa do A* exagerar a distância?","o":["A rota pode atravessar muros","A busca pode nunca terminar","A rota pode ficar maior"],"c":2,"e":"Ele perde a garantia do caminho mais curto. Os muros continuam proibidos pela função livre."},
+{"p":"Você aumenta a margem demais. Qual é o risco?","o":["O planejador não achar rota","O drone voar mais rápido","O Gazebo mover os muros"],"c":0,"e":"As passagens se fecham, até sobrar nenhuma."},
+{"p":"Por que o nó usa um timer STEADY_TIME?","o":["O Gazebo exige relógio próprio","O sistema pode atrasar relógio","O Agent recusa relógio comum"],"c":1,"e":"No WSL2, o relógio do sistema volta no tempo, e um timer comum congela junto."},
+{"p":"O nó morre no corredor, entre os muros. O que o PX4 faz?","o":["Refaz sozinho a sua rota","Sobe, retorna e então pousa","Espera parado o nó voltar"],"c":1,"e":"É o failsafe da lição 7. Subir a 30 m antes de voltar o livra dos muros de 15 m."}
+]'></div>
+
+<h2>Leitura recomendada</h2>
+<p><a href="https://www.redblobgames.com/pathfinding/a-star/introduction.html">Red Blob Games: Introduction to the A* Algorithm</a>. Interativo: mova os muros e veja a busca se espalhar. A melhor explicação visual que conheço.</p>
+
+<h2>Traga para a conversa</h2>
+<p>Volte ao Claude Code com dúvidas e responda sem consultar: quem sabia do muro, e quem não sabia? Que margem você usaria em um drone real, e por quê?</p>
+<footer>Próxima: o que muda no drone real. · Testado em 25/12/2026 com PX4 v1.18.0 e Gazebo Harmonic.</footer>
+</main></body></html>

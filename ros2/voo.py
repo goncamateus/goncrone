@@ -4,19 +4,17 @@ from rclpy.clock import Clock, ClockType
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
-from px4_msgs.msg import (OffboardControlMode, TrajectorySetpoint,
-                          VehicleCommand, VehicleLocalPosition, VehicleStatus)
+from px4_msgs.msg import (
+    OffboardControlMode,
+    TrajectorySetpoint,
+    VehicleCommand,
+    VehicleLocalPosition,
+    VehicleStatus,
+)
 
-NAN = float('nan')
+from planejador import planeja
 
-
-def planeja():
-    largura, altura, passo, cima = 30, 30, 10, 10
-    rota = []
-    for i, norte in enumerate(range(0, altura + 1, passo)):
-        faixa = [(0, norte, cima), (largura, norte, cima)]
-        rota += faixa if i % 2 == 0 else faixa[::-1]
-    return rota
+NAN = float("nan")
 
 
 def enu_para_ned(leste, norte, cima):
@@ -25,32 +23,42 @@ def enu_para_ned(leste, norte, cima):
 
 class Voo(Node):
     def __init__(self):
-        super().__init__('voo')
+        super().__init__("voo")
         self.rota = planeja()
-        self.atual = 0            # índice do ponto que estamos buscando
+        self.atual = 0  # índice do ponto que estamos buscando
         self.ciclos = 0
         self.pos = None
         self.status = None
         self.no_comando = False
 
         self.modo = self.create_publisher(
-            OffboardControlMode, '/fmu/in/offboard_control_mode', 10)
+            OffboardControlMode, "/fmu/in/offboard_control_mode", 10
+        )
         self.alvo = self.create_publisher(
-            TrajectorySetpoint, '/fmu/in/trajectory_setpoint', 10)
+            TrajectorySetpoint, "/fmu/in/trajectory_setpoint", 10
+        )
         self.comando = self.create_publisher(
-            VehicleCommand, '/fmu/in/vehicle_command', 10)
+            VehicleCommand, "/fmu/in/vehicle_command", 10
+        )
         self.create_subscription(
-            VehicleLocalPosition, '/fmu/out/vehicle_local_position_v1',
-            self.recebe_pos, qos_profile_sensor_data)
+            VehicleLocalPosition,
+            "/fmu/out/vehicle_local_position_v1",
+            self.recebe_pos,
+            qos_profile_sensor_data,
+        )
         self.create_subscription(
-            VehicleStatus, '/fmu/out/vehicle_status_v4',
-            self.recebe_status, qos_profile_sensor_data)
+            VehicleStatus,
+            "/fmu/out/vehicle_status_v4",
+            self.recebe_status,
+            qos_profile_sensor_data,
+        )
         # 10 vezes por segundo, em um relógio que nunca volta no tempo
-        self.create_timer(0.1, self.ciclo,
-                          clock=Clock(clock_type=ClockType.STEADY_TIME))
+        self.create_timer(
+            0.1, self.ciclo, clock=Clock(clock_type=ClockType.STEADY_TIME)
+        )
 
     def recebe_pos(self, m):
-        self.pos = [m.x, m.y, m.z]                  # NED
+        self.pos = [m.x, m.y, m.z]  # NED
 
     def recebe_status(self, m):
         self.status = m
@@ -61,9 +69,15 @@ class Voo(Node):
         # 1. Prova de vida e alvo, em todo ciclo
         alvo = enu_para_ned(*self.rota[self.atual])
         self.modo.publish(OffboardControlMode(position=True))
-        self.alvo.publish(TrajectorySetpoint(
-            position=alvo, velocity=[NAN] * 3, acceleration=[NAN] * 3,
-            yaw=NAN, yawspeed=NAN))
+        self.alvo.publish(
+            TrajectorySetpoint(
+                position=alvo,
+                velocity=[NAN] * 3,
+                acceleration=[NAN] * 3,
+                yaw=NAN,
+                yawspeed=NAN,
+            )
+        )
         self.ciclos += 1
 
         # 2. Pede o comando, até o PX4 aceitar
@@ -72,7 +86,7 @@ class Voo(Node):
         if not self.no_comando:
             if offboard and armado:
                 self.no_comando = True
-                self.get_logger().info('no comando')
+                self.get_logger().info("no comando")
             elif self.ciclos % 10 == 0 and self.status.pre_flight_checks_pass:
                 self.envia(VehicleCommand.VEHICLE_CMD_DO_SET_MODE, 1.0, 6.0)
                 self.envia(VehicleCommand.VEHICLE_CMD_COMPONENT_ARM_DISARM, 1.0)
@@ -80,23 +94,31 @@ class Voo(Node):
 
         # 3. Alguém assumiu? Solta o drone e sai
         if not (offboard and armado):
-            self.get_logger().warning('perdi o comando, saindo')
+            self.get_logger().warning("perdi o comando, saindo")
             raise SystemExit
 
         # 4. Chegou? Próximo ponto; no fim da rota, pousa
         if math.dist(self.pos, alvo) < 1.0:
-            self.get_logger().info(f'cheguei em {self.rota[self.atual]}')
+            self.get_logger().info(f"cheguei em {self.rota[self.atual]}")
             self.atual += 1
             if self.atual == len(self.rota):
                 self.envia(VehicleCommand.VEHICLE_CMD_NAV_LAND)
-                self.get_logger().info('fim da rota, pousando')
+                self.get_logger().info("fim da rota, pousando")
                 raise SystemExit
 
     def envia(self, comando, param1=0.0, param2=0.0):
-        self.comando.publish(VehicleCommand(
-            command=comando, param1=param1, param2=param2,
-            target_system=1, target_component=1,
-            source_system=1, source_component=1, from_external=True))
+        self.comando.publish(
+            VehicleCommand(
+                command=comando,
+                param1=param1,
+                param2=param2,
+                target_system=1,
+                target_component=1,
+                source_system=1,
+                source_component=1,
+                from_external=True,
+            )
+        )
 
 
 rclpy.init()

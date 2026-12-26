@@ -57,3 +57,5 @@
 - Lição 7 (Offboard) entregue em 2026-12-25, testada: quadrado, varredura, nó morto, Agent parado, operador assumindo (via `px4-commander mode auto:loiter`, não pelo botão do QGC).
 - O relógio do WSL2 do host recua ~2,4 s a cada 30 s (medido). Todo nó que comanda o PX4 usa timer `STEADY_TIME` e `timestamp` zero; sem isso, failsafe no meio da rota.
 - Próximas opções: planejador com obstáculos (A*/RRT) em mundo do Gazebo; câmera simulada; o que muda no drone real.
+- Lição 8 (A* no mundo `walls`) entregue em 2026-12-25, testada sem janela: margem 1,0 dá 50,3 m e 1,4 m reais do muro; 0,8 dá 32,7 m e 0,8 m. Linha reta bate.
+- Próxima, pedida pelo usuário: o que muda no drone real, praticando como se fosse um. HITL exige placa de voo e, na v1.18, só Gazebo Classic ou jMAVSim, mantido pela comunidade; SIH roda a física na própria placa (`SYS_HITL=2`). Sem placa: SITL com PX4 e ROS 2 em redes separadas, perda e atraso no enlace, joystick, falhas de sensor. Perguntar se ele tem placa.

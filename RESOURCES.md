@@ -18,6 +18,10 @@
   Client, Agent, mensagens e eixos. Usar para: tudo entre PX4 e ROS 2.
 - [PX4: Offboard Mode](https://docs.px4.io/main/en/flight_modes/offboard)
   Regras do controle externo: prova de vida, alvos aceitos e failsafe. Usar para: qualquer nó que comande o drone.
+- [Red Blob Games: A*](https://www.redblobgames.com/pathfinding/a-star/introduction.html)
+  Explicação interativa de busca em grade. Usar para: planejamento de rotas.
+- [PX4: Hardware Simulation](https://docs.px4.io/main/en/simulation/hardware)
+  HITL e SIH em placa de voo. Usar para: a passagem ao hardware.
 - [PX4: MAVLink Messaging](https://docs.px4.io/main/en/mavlink/) e [MAVLink Guide](https://mavlink.io/en/)
   O protocolo e seu uso no PX4. Usar para: mensagens, comandos e o [Mission Protocol](https://mavlink.io/en/services/mission.html).
 - [PX4: Missions](https://docs.px4.io/main/en/flying/missions) e [QGroundControl Guide](https://docs.qgroundcontrol.com/master/en/)

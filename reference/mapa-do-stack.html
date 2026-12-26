@@ -80,6 +80,16 @@
 <tr><td>Operador muda o modo</td><td>O nó sai e não pede o comando de volta</td></tr>
 </table>
 
+<h2>Planejamento</h2>
+<p class="nota">Vem da <a href="../lessons/0008-desviar-dos-muros.html">lição 8</a>.</p>
+<table>
+<tr><th>O quê</th><th>Como</th></tr>
+<tr><td>Trocar o cenário</td><td><code>MUNDO=walls</code> no <code>.env</code>, depois <code>docker compose up -d</code></td></tr>
+<tr><td>A*</td><td>Menor soma: já andado + estimativa que nunca exagera</td></tr>
+<tr><td>Margem</td><td>Engorda os obstáculos; grande demais fecha passagens</td></tr>
+<tr><td>Recomeçar após batida</td><td><code>docker compose up -d --force-recreate</code></td></tr>
+</table>
+
 <h2>Missão</h2>
 <p class="nota">Vem da <a href="../lessons/0005-primeira-missao.html">lição 5</a>.</p>
 <table>
