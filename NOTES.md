@@ -82,3 +82,4 @@
 - Lição 11 concluída em 2026-12-26. No `voo.py`, o usuário corrigiu a ordem da proteção do enlace; `ve()` ainda roda antes da checagem do lidar mudo. É o passo 1 da lição 12.
 - Lição 12 (mapa que marca e limpa, RViz, espera sem rota) entregue em 2026-12-26. Código extraído do HTML e aplicado ao `voo.py` do usuário: 2 voos com a porta fechando e abrindo, 1 com lidar mudo, todos ok, mínimo de 0,92 m. Custo: ~4 ms por varredura, A* sem saída ~41 ms. O usuário precisa trocar o `.env` (Greenwich, sem `DECLINACAO`).
 - Lição de método: medir a grandeza corrigida durante todo o voo, não só ver o voo dar certo. O erro da bússola passou porque os voos terminavam.
+- Lição 12 concluída em 2026-12-26; `voo.py` e `mapa.py` do usuário conferidos por leitura e autoteste, sem voo meu. Medido no `mapa.py` dele, com um raio que acerta 1 de 4 varreduras: `PASSOU=-1` mantém o obstáculo visível 75% do tempo; `-2` ou `-3`, 0%.
