@@ -11,9 +11,12 @@ from px4_msgs.msg import (
     VehicleLocalPosition,
     VehicleStatus,
 )
+from geometry_msgs.msg import PoseStamped
+from nav_msgs.msg import OccupancyGrid, Path
 from sensor_msgs.msg import LaserScan
 
 from mapa import anota
+from mostra import caminho, grade, pose
 from planejador import ALTURA, livre, planeja
 
 NAN = float("nan")
@@ -36,6 +39,8 @@ class Voo(Node):
         self.status = None
         self.no_comando = False
         self.scan = None
+        self.sem_rota = False
+        self.parado = None  # onde esperar, quando não há rota
 
         self.modo = self.create_publisher(
             OffboardControlMode, "/fmu/in/offboard_control_mode", 10
@@ -46,6 +51,9 @@ class Voo(Node):
         self.comando = self.create_publisher(
             VehicleCommand, "/fmu/in/vehicle_command", 10
         )
+        self.pub_mapa = self.create_publisher(OccupancyGrid, "/mapa", 1)
+        self.pub_rota = self.create_publisher(Path, "/rota", 1)
+        self.pub_drone = self.create_publisher(PoseStamped, "/drone", 1)
         self.create_subscription(
             VehicleLocalPosition,
             "/fmu/out/vehicle_local_position_v1",
@@ -65,6 +73,13 @@ class Voo(Node):
         self.create_timer(
             0.1, self.ciclo, clock=Clock(clock_type=ClockType.STEADY_TIME)
         )
+
+    def mostra(self):
+        """Publica o que o RViz desenha."""
+        norte, leste, baixo = self.pos
+        self.pub_mapa.publish(grade())
+        self.pub_rota.publish(caminho(self.rota[self.atual :]))
+        self.pub_drone.publish(pose(leste, norte, -baixo, self.proa))
 
     def recebe_pos(self, m):
         self.pos = [m.x, m.y, m.z]  # NED
@@ -92,14 +107,19 @@ class Voo(Node):
         if self.scan is None or -baixo < ALTURA - 2:
             return  # perto do chão, o próprio chão parece muro
         anota(self.scan, leste, norte, self.proa)
-        if not all(
-            livre((leste_, norte_)) for leste_, norte_, _ in self.rota[self.atual :]
-        ):
+        barrada = not all(livre((l, n)) for l, n, _ in self.rota[self.atual :])
+        if not (barrada or self.sem_rota):
+            return
+        try:
             self.rota, self.atual = planeja(leste, norte), 0
-            self.get_logger().info(
-                f"rota barrada, nova com {len(self.rota)} pontos",
-                throttle_duration_sec=2.0,
-            )
+            self.sem_rota = False
+            aviso = f"rota barrada, nova com {len(self.rota)} pontos"
+        except RuntimeError:
+            if not self.sem_rota:
+                self.parado = self.pos
+            self.sem_rota = True
+            aviso = "sem rota, esperando abrir"
+        self.get_logger().info(aviso, throttle_duration_sec=2.0)
 
     def ciclo(self):
         if self.pos is None or self.status is None:
@@ -118,13 +138,20 @@ class Voo(Node):
             self.get_logger().info("LIDAR mudo, pairando...")
             return
         self.ve()
-        alvo = enu_para_ned(*self.rota[self.atual])
+        if self.ciclos % 5 == 0:
+            self.mostra()
+        if self.sem_rota:
+            alvo = self.parado
+            proa = math.remainder(self.proa + 0.5, math.tau)  # gira, procurando
+        else:
+            alvo = enu_para_ned(*self.rota[self.atual])
+            proa = self.para_onde_vou()
         self.alvo.publish(
             TrajectorySetpoint(
                 position=alvo,
                 velocity=[NAN] * 3,
                 acceleration=[NAN] * 3,
-                yaw=self.para_onde_vou(),
+                yaw=proa,
                 yawspeed=NAN,
             )
         )
@@ -147,7 +174,7 @@ class Voo(Node):
             raise SystemExit
 
         # 4. Chegou? Próximo ponto; no fim da rota, pousa
-        if math.dist(self.pos, alvo) < 1.0:
+        if not self.sem_rota and math.dist(self.pos, alvo) < 1.0:
             self.get_logger().info(f"cheguei em {self.rota[self.atual]}")
             self.atual += 1
             if self.atual == len(self.rota):
