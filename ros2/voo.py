@@ -1,23 +1,28 @@
 import math
+import os
+
+import numpy as np
 import rclpy
-from rclpy.clock import Clock, ClockType
-from rclpy.executors import ExternalShutdownException
-from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from geometry_msgs.msg import PoseStamped
+from mapa import anota
+from mapa3d import anota as anota3d
+from mostra import caminho, grade, pose
+from mostra3d import nuvem
+from nav_msgs.msg import OccupancyGrid, Path
+from planejador import ALTURA, livre, planeja
 from px4_msgs.msg import (
     OffboardControlMode,
     TrajectorySetpoint,
+    VehicleAttitude,
     VehicleCommand,
     VehicleLocalPosition,
     VehicleStatus,
 )
-from geometry_msgs.msg import PoseStamped
-from nav_msgs.msg import OccupancyGrid, Path
-from sensor_msgs.msg import LaserScan
-
-from mapa import anota
-from mostra import caminho, grade, pose
-from planejador import ALTURA, livre, planeja
+from rclpy.clock import Clock, ClockType
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Image, LaserScan, PointCloud2
 
 NAN = float("nan")
 
@@ -29,11 +34,11 @@ def enu_para_ned(leste, norte, cima):
 class Voo(Node):
     def __init__(self):
         super().__init__("voo")
-        self.rota = planeja()
         self.atual = 0  # índice do ponto que estamos buscando
         self.ciclos = 0
         self.ciclos_sem_pos = 0
         self.ciclos_sem_lidar = 0
+        self.ciclos_sem_imagem = 0
         self.pos = None
         self.proa = None
         self.status = None
@@ -41,19 +46,37 @@ class Voo(Node):
         self.scan = None
         self.sem_rota = False
         self.parado = None  # onde esperar, quando não há rota
+        self.imagem = None
+        self.q = None  # orientação completa, do corpo para NED
+        self.is_depth_camera = "depth" in os.getenv("PX4_SIM_MODEL")
+        self.rota = planeja()
 
-        self.modo = self.create_publisher(
+        self.create_publishers()
+        self.create_subscriptions()
+
+        # 10 vezes por segundo, em um relógio que nunca volta no tempo
+        self.create_timer(
+            0.1, self.ciclo, clock=Clock(clock_type=ClockType.STEADY_TIME)
+        )
+
+    def create_publishers(self):
+        self.modo_pub = self.create_publisher(
             OffboardControlMode, "/fmu/in/offboard_control_mode", 10
         )
-        self.alvo = self.create_publisher(
+        self.alvo_pub = self.create_publisher(
             TrajectorySetpoint, "/fmu/in/trajectory_setpoint", 10
         )
-        self.comando = self.create_publisher(
+        self.comando_pub = self.create_publisher(
             VehicleCommand, "/fmu/in/vehicle_command", 10
         )
-        self.pub_mapa = self.create_publisher(OccupancyGrid, "/mapa", 1)
-        self.pub_rota = self.create_publisher(Path, "/rota", 1)
-        self.pub_drone = self.create_publisher(PoseStamped, "/drone", 1)
+        self.drone_pub = self.create_publisher(PoseStamped, "/drone", 1)
+        self.rota_pub = self.create_publisher(Path, "/rota", 1)
+        self.mapa_pub = self.create_publisher(OccupancyGrid, "/mapa", 1)
+
+        if self.is_depth_camera:
+            self.nuvem_pub = self.create_publisher(PointCloud2, "/nuvem", 1)
+
+    def create_subscriptions(self):
         self.create_subscription(
             VehicleLocalPosition,
             "/fmu/out/vehicle_local_position_v1",
@@ -66,20 +89,30 @@ class Voo(Node):
             self.recebe_status,
             qos_profile_sensor_data,
         )
-        self.create_subscription(
-            LaserScan, "/scan", self.recebe_scan, qos_profile_sensor_data
-        )
-        # 10 vezes por segundo, em um relógio que nunca volta no tempo
-        self.create_timer(
-            0.1, self.ciclo, clock=Clock(clock_type=ClockType.STEADY_TIME)
-        )
+        if self.is_depth_camera:
+            self.create_subscription(
+                Image, "/depth_camera", self.recebe_imagem, qos_profile_sensor_data
+            )
+            self.create_subscription(
+                VehicleAttitude,
+                "/fmu/out/vehicle_attitude",
+                self.recebe_atitude,
+                qos_profile_sensor_data,
+            )
+        else:
+            self.create_subscription(
+                LaserScan, "/scan", self.recebe_scan, qos_profile_sensor_data
+            )
 
     def mostra(self):
         """Publica o que o RViz desenha."""
+        if self.is_depth_camera:
+            self.nuvem_pub.publish(nuvem())
+        else:
+            self.mapa_pub.publish(grade())
         norte, leste, baixo = self.pos
-        self.pub_mapa.publish(grade())
-        self.pub_rota.publish(caminho(self.rota[self.atual :]))
-        self.pub_drone.publish(pose(leste, norte, -baixo, self.proa))
+        self.rota_pub.publish(caminho(self.rota[self.atual :]))
+        self.drone_pub.publish(pose(leste, norte, -baixo, self.proa))
 
     def recebe_pos(self, m):
         self.pos = [m.x, m.y, m.z]  # NED
@@ -93,97 +126,15 @@ class Voo(Node):
         self.scan = mensagem
         self.ciclos_sem_lidar = 0
 
-    def para_onde_vou(self):
-        """Proa que aponta o nariz 2 m adiante na rota."""
-        l, n, _ = self.rota[min(self.atual + 4, len(self.rota) - 1)]
-        norte, leste, _ = self.pos
-        if math.dist((l, n), (leste, norte)) < 1.0:
-            return NAN  # perto demais para ter direção: mantém a proa
-        return math.atan2(l - leste, n - norte)
+    def recebe_imagem(self, m):
+        self.imagem = np.frombuffer(m.data, np.float32).reshape(m.height, m.width)
+        self.ciclos_sem_imagem = 0
 
-    def ve(self):
-        """Anota o que o lidar viu. Se a rota foi barrada, faz outra."""
-        norte, leste, baixo = self.pos
-        if self.scan is None or -baixo < ALTURA - 2:
-            return  # perto do chão, o próprio chão parece muro
-        anota(self.scan, leste, norte, self.proa)
-        barrada = not all(livre((l, n)) for l, n, _ in self.rota[self.atual :])
-        if not (barrada or self.sem_rota):
-            return
-        try:
-            self.rota, self.atual = planeja(leste, norte), 0
-            self.sem_rota = False
-            aviso = f"rota barrada, nova com {len(self.rota)} pontos"
-        except RuntimeError:
-            if not self.sem_rota:
-                self.parado = self.pos
-            self.sem_rota = True
-            aviso = "sem rota, esperando abrir"
-        self.get_logger().info(aviso, throttle_duration_sec=2.0)
+    def recebe_atitude(self, m):
+        self.q = m.q
 
-    def ciclo(self):
-        if self.pos is None or self.status is None:
-            return
-        # 1. Prova de vida e alvo, em todo ciclo
-        self.ciclos_sem_lidar += 1
-        self.ciclos += 1
-        self.ciclos_sem_pos += 1
-
-        if self.ciclos_sem_pos > 10:
-            self.get_logger().error("Enlace mudo, saindo")
-            raise SystemExit
-
-        self.modo.publish(OffboardControlMode(position=True))
-        if self.ciclos_sem_lidar > 10:
-            self.get_logger().info("LIDAR mudo, pairando...")
-            return
-        self.ve()
-        if self.ciclos % 5 == 0:
-            self.mostra()
-        if self.sem_rota:
-            alvo = self.parado
-            proa = math.remainder(self.proa + 0.5, math.tau)  # gira, procurando
-        else:
-            alvo = enu_para_ned(*self.rota[self.atual])
-            proa = self.para_onde_vou()
-        self.alvo.publish(
-            TrajectorySetpoint(
-                position=alvo,
-                velocity=[NAN] * 3,
-                acceleration=[NAN] * 3,
-                yaw=proa,
-                yawspeed=NAN,
-            )
-        )
-
-        # 2. Pede o comando, até o PX4 aceitar
-        offboard = self.status.nav_state == VehicleStatus.NAVIGATION_STATE_OFFBOARD
-        armado = self.status.arming_state == VehicleStatus.ARMING_STATE_ARMED
-        if not self.no_comando:
-            if offboard and armado:
-                self.no_comando = True
-                self.get_logger().info("no comando")
-            elif self.ciclos % 10 == 0 and self.status.pre_flight_checks_pass:
-                self.envia(VehicleCommand.VEHICLE_CMD_DO_SET_MODE, 1.0, 6.0)
-                self.envia(VehicleCommand.VEHICLE_CMD_COMPONENT_ARM_DISARM, 1.0)
-            return
-
-        # 3. Alguém assumiu? Solta o drone e sai
-        if not (offboard and armado):
-            self.get_logger().warning("perdi o comando, saindo")
-            raise SystemExit
-
-        # 4. Chegou? Próximo ponto; no fim da rota, pousa
-        if not self.sem_rota and math.dist(self.pos, alvo) < 1.0:
-            self.get_logger().info(f"cheguei em {self.rota[self.atual]}")
-            self.atual += 1
-            if self.atual == len(self.rota):
-                self.envia(VehicleCommand.VEHICLE_CMD_NAV_LAND)
-                self.get_logger().info("fim da rota, pousando")
-                raise SystemExit
-
-    def envia(self, comando, param1=0.0, param2=0.0):
-        self.comando.publish(
+    def envia_comando_drone(self, comando, param1=0.0, param2=0.0):
+        self.comando_pub.publish(
             VehicleCommand(
                 command=comando,
                 param1=param1,
@@ -195,6 +146,156 @@ class Voo(Node):
                 from_external=True,
             )
         )
+
+    def vivo(self):
+        if self.pos is None or self.status is None:
+            return False
+        # 1. Prova de vida e alvo, em todo ciclo
+        if self.is_depth_camera:
+            self.ciclos_sem_imagem += 1
+        else:
+            self.ciclos_sem_lidar += 1
+        self.ciclos += 1
+        self.ciclos_sem_pos += 1
+
+        if self.ciclos_sem_pos > 10:
+            self.get_logger().error("Enlace mudo, saindo")
+            raise SystemExit
+        return True
+
+    def sensores_mudos(self):
+        if self.ciclos_sem_imagem > 10:
+            self.get_logger().info("Camera de profundidade muda, pairando...")
+            return True
+        if self.ciclos_sem_lidar > 10:
+            self.get_logger().info("LIDAR mudo, pairando...")
+            return True
+        return False
+
+    def checa_sensores(self, baixo):
+        if self.is_depth_camera:
+            if self.imagem is None or self.q is None:
+                return False
+        else:
+            if self.scan is None or -baixo < ALTURA - 2:
+                return False
+        return True
+
+    def anota_rota(self):
+        """Anota o que o lidar viu."""
+        norte, leste, baixo = self.pos
+        if not self.checa_sensores(baixo):
+            return
+
+        anota3d(self.imagem, self.pos, self.q) if self.is_depth_camera else anota(
+            self.scan, leste, norte, self.proa
+        )
+
+    def tenho_caminho(self):
+        barrada = not all(livre((l, n)) for l, n, _ in self.rota[self.atual :])
+        return not (barrada or self.sem_rota)
+
+    def replaneja(self):
+        norte, leste, _ = self.pos
+        try:
+            self.rota, self.atual = planeja(leste, norte), 0
+            self.sem_rota = False
+            aviso = f"rota barrada, nova com {len(self.rota)} pontos"
+        except RuntimeError:
+            if not self.sem_rota:
+                self.parado = self.pos
+            self.sem_rota = True
+            aviso = "sem rota, esperando abrir"
+        self.get_logger().info(aviso, throttle_duration_sec=2.0)
+
+    def trata_direcao_proa(self):
+        """Proa que aponta o nariz 2 m adiante na rota."""
+        l, n, _ = self.rota[min(self.atual + 4, len(self.rota) - 1)]
+        norte, leste, _ = self.pos
+        if math.dist((l, n), (leste, norte)) < 1.0:
+            return NAN  # perto demais para ter direção: mantém a proa
+        return math.atan2(l - leste, n - norte)
+
+    def trata_alvo(self):
+        if self.sem_rota:
+            alvo = self.parado
+            proa = math.remainder(self.proa + 0.5, math.tau)  # gira, procurando
+        else:
+            alvo = enu_para_ned(*self.rota[self.atual])
+            proa = self.trata_direcao_proa()
+        return alvo, proa
+
+    def define_trajetoria(self):
+        self.anota_rota()
+        if not self.tenho_caminho():
+            self.replaneja()
+        alvo, proa = self.trata_alvo()
+        self.alvo_pub.publish(
+            TrajectorySetpoint(
+                position=alvo,
+                velocity=[NAN] * 3,
+                acceleration=[NAN] * 3,
+                yaw=proa,
+                yawspeed=NAN,
+            )
+        )
+        return alvo
+
+    def pede_comando(self, offboard, armado):
+        if not self.no_comando:
+            if offboard and armado:
+                self.no_comando = True
+                self.get_logger().info("no comando")
+            elif self.ciclos % 10 == 0 and self.status.pre_flight_checks_pass:
+                self.envia_comando_drone(
+                    VehicleCommand.VEHICLE_CMD_DO_SET_MODE, 1.0, 6.0
+                )
+                self.envia_comando_drone(
+                    VehicleCommand.VEHICLE_CMD_COMPONENT_ARM_DISARM, 1.0
+                )
+            return False
+        return True
+
+    def checa_comando(self, offboard, armado):
+        if not (offboard and armado):
+            self.get_logger().warning("perdi o comando, saindo")
+            raise SystemExit
+
+    def node_comandando(self):
+        offboard = self.status.nav_state == VehicleStatus.NAVIGATION_STATE_OFFBOARD
+        armado = self.status.arming_state == VehicleStatus.ARMING_STATE_ARMED
+        if not self.pede_comando(offboard, armado):
+            return False
+        self.checa_comando(offboard, armado)
+        return True
+
+    def trata_objetivo(self, alvo):
+        if not self.sem_rota and math.dist(self.pos, alvo) < 1.0:
+            self.get_logger().info(f"cheguei em {self.rota[self.atual]}")
+            self.atual += 1
+            if self.atual == len(self.rota):
+                self.envia_comando_drone(VehicleCommand.VEHICLE_CMD_NAV_LAND)
+                self.get_logger().info("fim da rota, pousando")
+                raise SystemExit
+
+    def ciclo(self):
+
+        if not self.vivo():
+            return
+
+        self.modo_pub.publish(OffboardControlMode(position=True))
+
+        if self.sensores_mudos():
+            return
+
+        alvo = self.define_trajetoria()
+
+        self.mostra()
+
+        if not self.node_comandando():
+            return
+
+        self.trata_objetivo(alvo)
 
 
 rclpy.init()

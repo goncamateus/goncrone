@@ -7,10 +7,28 @@ Visualization Manager:
     - Class: rviz_default_plugins/Map
       Name: Mapa
       Enabled: true
-      Alpha: 0.8
+      Alpha: 0.5
       Color Scheme: map
       Topic:
         Value: /mapa
+        Depth: 1
+        Durability Policy: Volatile
+        Reliability Policy: Reliable
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Cubos
+      Enabled: true
+      Style: Boxes
+      Size (m): 0.25
+      Alpha: 1
+      Position Transformer: XYZ
+      Color Transformer: AxisColor
+      Axis: Z
+      Autocompute Value Bounds:
+        Value: false
+        Min Value: 0
+        Max Value: 10
+      Topic:
+        Value: /nuvem
         Depth: 1
         Durability Policy: Volatile
         Reliability Policy: Reliable
@@ -45,12 +63,15 @@ Visualization Manager:
     - Class: rviz_default_plugins/MoveCamera
   Views:
     Current:
-      Class: rviz_default_plugins/TopDownOrtho
+      Class: rviz_default_plugins/Orbit
       Name: Current View
-      Scale: 16
-      X: 6
-      Y: 0
-      Angle: 0
+      Distance: 38
+      Focal Point:
+        X: 8
+        Y: 0
+        Z: 3
+      Pitch: 0.9
+      Yaw: 1.9
 Window Geometry:
   Width: 1100
   Height: 850

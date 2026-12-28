@@ -16,7 +16,7 @@ services:
       HEADLESS: ${HEADLESS:-} # 1 = sem janela
       QT_QPA_PLATFORM: xcb
       PX4_GZ_WORLD: ${MUNDO:-default} # cenário do Gazebo
-      PX4_SIM_MODEL: gz_${DRONE:-x500} # x500_lidar_2d tem o sensor
+      PX4_SIM_MODEL: gz_${DRONE:-x500} # x500_lidar_2d e x500_depth têm sensor
       GZ_PARTITION: uav # sem isto, cada container só ouve a si mesmo
       PX4_HOME_LAT: ${HOME_LAT:-47.397971}
       PX4_HOME_LON: ${HOME_LON:-8.546164}
@@ -48,6 +48,8 @@ services:
 
   ros2:
     image: uav/ros2:jazzy
+    environment:
+      PX4_SIM_MODEL: gz_${DRONE:-x500}
     networks:
       - bordo
     volumes:
@@ -78,6 +80,18 @@ services:
       bash -c 'exec ros2 run ros_gz_bridge parameter_bridge
       "$$SCAN@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan"
       --ros-args -r "$$SCAN:=/scan"'
+
+  # O mesmo papel, para a câmera de profundidade (DRONE=x500_depth)
+  camera:
+    image: uav/ros2:jazzy
+    networks:
+      - voo
+      - bordo
+    environment:
+      GZ_PARTITION: uav
+    command: >
+      ros2 run ros_gz_bridge parameter_bridge
+      /depth_camera@sensor_msgs/msg/Image[gz.msgs.Image
 
   # O único caminho entre o PX4 e o ROS 2. Imagem do controle: só precisa de Python
   enlace:

@@ -38,6 +38,10 @@
   Do sensor simulado ao tópico ROS 2, e a convenção dos ângulos. Usar para: qualquer sensor do Gazebo no ROS 2.
 - [Nav2: Obstacle Layer](https://docs.nav2.org/lyrical/configuration_and_development/configuration_guide/core_servers/costmap_2d/costmap_plugins/obstacle/)
   Mapa que marca e limpa com raios, em robôs reais. Usar para: mapas de ocupação.
+- [OctoMap (artigo)](https://www.hrl.uni-bonn.de/papers/hornung13auro-preprint.pdf) e [depth_image_proc](https://docs.ros.org/en/jazzy/p/depth_image_proc/)
+  Mapa 3D de ocupação, e a conversão de imagem de profundidade em pontos. Usar para: percepção em 3D.
+- [REP 117](https://www.ros.org/reps/rep-0117.html) e [REP 118](https://www.ros.org/reps/rep-0118.html)
+  O que significam inf e NaN em distâncias, e o formato das imagens de profundidade. Usar para: qualquer sensor de distância real.
 
 ## Wisdom (Communities)
 

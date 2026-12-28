@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>13. Ver em três dimensões</title>
+<link rel="stylesheet" href="../assets/estilo.css"><script src="../assets/licao.js" defer></script>
+</head>
+<body><main>
+<p class="trilha">Lição 13 · Anterior: <a href="0012-o-mapa-que-esquece.html">O mapa que esquece</a> · Consulta: <a href="../reference/mapa-do-stack.html">mapa do stack</a></p>
+<h1>Ver em três dimensões</h1>
+<p class="lead">Hoje cada pixel de uma câmera vira um ponto no mundo, e o mapa ganha altura. O drone vai desviar de um galho no caminho dele e passar por cima do mesmo galho, dois metros mais baixo.</p>
+
+<h2>Uma fatia do mundo</h2>
+<p>O lidar 2D enxerga um plano só. Pus um galho fino no corredor, uns 20 cm abaixo desse plano: os pés do drone bateriam nele. Voei com o seu código da lição 12, e, na aproximação, o lidar viu o galho em <strong>37 de 81 varreduras</strong>. O drone desviou, mas por sorte: só há acerto quando ele se inclina e a fatia desce até o galho.</p>
+<p>Há um segundo problema. Quando o lidar acerta algo, ele não informa a altura. Um muro e uma mesa de 1 m viram o mesmo risco no mapa.</p>
+
+<h2>Do pixel ao raio</h2>
+<p>O modelo <a href="https://docs.px4.io/v1.18/en/sim_gazebo_gz/vehicles"><code>x500_depth</code></a> leva uma câmera de profundidade. Cada pixel da imagem guarda uma distância em metros, <strong>medida para a frente</strong>, e não ao longo do raio (<a href="https://www.ros.org/reps/rep-0118.html">REP 118</a>). Faltam as outras duas coordenadas.</p>
+<figure><svg viewBox="0 0 560 190" role="img" aria-label="Vista de cima. Da câmera saem dois triângulos semelhantes: o pequeno tem base FOCO e altura u menos o centro, em pixels. O grande tem base frente e altura direita, em metros." font-family="Charter,Georgia,serif" font-size="15" style="width:100%;height:auto">
+<path d="M50 40H500" stroke="#d9d5ca" stroke-width="2"/><path d="M50 40L480 150" stroke="#a8431f" stroke-width="2"/>
+<path d="M170 40V71" stroke="#2c6e49" stroke-width="4"/><path d="M480 40V150" stroke="#22252a" stroke-width="4"/>
+<circle cx="50" cy="40" r="7" fill="#2c6e49"/><circle cx="480" cy="150" r="6" fill="#a8431f"/>
+<text x="50" y="22" text-anchor="middle">câmera</text><text x="110" y="30" text-anchor="middle" fill="#2c6e49">FOCO</text><text x="178" y="98" fill="#2c6e49" text-anchor="middle">u − centro</text>
+<text x="330" y="30" text-anchor="middle">frente (o valor do pixel)</text><text x="490" y="100">direita</text><text x="470" y="178" text-anchor="middle" fill="#a8431f">obstáculo</text></svg>
+<figcaption>Vista de cima. O triângulo pequeno está em pixels, o grande em metros, e os dois têm a mesma forma.</figcaption></figure>
+<p>O <strong>foco</strong> é a distância da câmera à imagem, em pixels. Aqui, 432,5; em uma câmera real, ele vem da calibração, no tópico <code>camera_info</code>. Antes de abrir a resposta: qual é a conta para <code>direita</code>?</p>
+<details><summary>Resposta</summary><p>Triângulos semelhantes: <code>direita / frente = (u − centro) / FOCO</code>. Para baixo vale o mesmo, com a linha <code>v</code>. É a conta do <a href="https://docs.ros.org/en/jazzy/p/depth_image_proc/">depth_image_proc</a>, o pacote do ROS que faz isso em produção.</p></details>
+
+<h2>Do drone ao mundo</h2>
+<p>Na lição 11 bastavam posição e proa. Agora não. Para avançar, o multirrotor se inclina, e a câmera vai junto. Com 10° de nariz para baixo, um ponto 10 m à frente está <strong>1,7 m mais baixo</strong> do que parece. Sem corrigir, o chão subiria no mapa.</p>
+<p>O PX4 publica a orientação completa em <a href="https://docs.px4.io/main/en/msg_docs/VehicleAttitude"><code>vehicle_attitude</code></a>: um quaternion, quatro números que levam do corpo do drone (frente, direita, baixo) a NED. Não é preciso entendê-lo por dentro: a função <code>rotacao</code>, pronta, faz dele uma matriz. O percurso fica assim:</p>
+<pre class="saida"><code>pixel → (frente, direita, baixo) → gira → soma a posição → NED → ENU</code></pre>
+
+<h2>Um mapa de cubos</h2>
+<p>As notas são as da lição 12, com o mesmo +3 e −1. Muda a célula, que era um quadrado e agora é um <strong>cubo</strong> de 25 cm. O planejador continua em 2D: ele só quer saber o que existe perto da altura do voo.</p>
+<p>Crie <code>ros2/mapa3d.py</code> e complete os três <code>TODO</code>. As contas usam <code>numpy</code>, porque são cerca de 60 mil pontos por imagem:</p>
+<pre data-arquivo="mapa3d.py"><code>import math
+
+import numpy as np
+
+from planejador import ALTURA, LIMITE, MARGEM, PASSO, PROIBIDO
+
+LARGURA, LINHAS, FOCO = 640, 480, 432.5  # da câmera, em pixels
+SALTO = 16  # usa 1 pixel a cada 16, nos dois sentidos: 40 x 30 raios
+CAMERA = np.array([0.13, 0, -0.02])  # onde ela fica no drone: frente, direita, baixo
+ALCANCE = 10  # m
+CELULA = 0.25  # m; lado de cada cubo do mapa
+BATEU, PASSOU = 3, -1  # quanto cada raio muda a nota do cubo
+PISO, TETO = -5, 10  # limites da nota
+FOLGA = 0.75  # m; o que estiver mais acima ou abaixo do drone não atrapalha
+
+# O mapa: uma nota por cubo. Positiva: ocupado. Zero: nunca visto
+LADO = 2 * round(LIMITE / CELULA) + 1
+ORIGEM = np.array([-LIMITE, -LIMITE, -1])  # leste, norte, cima do cubo [0, 0, 0]
+NOTAS = np.zeros((LADO, LADO, 45), np.int8)
+ALTURAS = ORIGEM[2] + CELULA * np.arange(NOTAS.shape[2])  # de cada camada
+
+
+def direcoes():
+    """Para onde olha cada pixel usado: (frente, direita, baixo), com frente = 1."""
+    v, u = np.mgrid[SALTO // 2 : LINHAS : SALTO, SALTO // 2 : LARGURA : SALTO]
+    frente = np.ones(u.size)
+    direita = np.zeros(u.size)  # TODO 1: use u, LARGURA e FOCO
+    baixo = np.zeros(v.size)  # e aqui v, LINHAS e FOCO
+    return np.column_stack([frente, direita, baixo])
+
+
+def rotacao(q):
+    """Matriz que leva do corpo (frente, direita, baixo) a NED. q vem do PX4."""
+    w, x, y, z = q
+    return np.array(
+        [
+            [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+            [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+            [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
+        ]
+    )
+
+
+def corpo_para_mundo(pontos, pos, q):
+    """De (frente, direita, baixo) no drone a (leste, norte, cima) no mundo."""
+    ned = pontos + pos  # TODO 2: antes de somar, gire os pontos com rotacao(q)
+    return ned[:, [1, 0, 2]] * [1, 1, -1]
+
+
+def camadas():
+    """Quais camadas do mapa podem atingir o drone, que voa em ALTURA?"""
+    return np.ones(len(ALTURAS), bool)  # TODO 3: só as que estão a até FOLGA
+
+
+DIRECOES = direcoes()
+PASSOS = np.arange(0, ALCANCE, 0.2)  # m; onde conferir cada raio
+
+
+def cubos(pontos, pos, q):
+    """Índices dos cubos que contêm os pontos, sem os que caem fora do mapa."""
+    indices = np.rint((corpo_para_mundo(pontos, pos, q) - ORIGEM) / CELULA).astype(int)
+    dentro = ((indices &gt;= 0) &amp; (indices &lt; NOTAS.shape)).all(axis=1)
+    return tuple(indices[dentro].T)
+
+
+def anota(imagem, pos, q):
+    """Atualiza o mapa com uma imagem: onde cada raio bateu e por onde passou."""
+    frente = imagem[SALTO // 2 :: SALTO, SALTO // 2 :: SALTO].ravel()
+    bateu = CAMERA + DIRECOES * np.where(frente &lt; ALCANCE, frente, np.nan)[:, None]
+    bateu = bateu[np.isfinite(bateu).all(axis=1)]
+    raio, passo = np.nonzero(PASSOS &lt; frente[:, None])
+    passou = CAMERA + DIRECOES[raio] * PASSOS[passo][:, None]
+
+    muda = np.zeros_like(NOTAS)
+    muda[cubos(passou, pos, q)] = PASSOU
+    muda[cubos(bateu, pos, q)] = BATEU  # por último: na dúvida, vale o que bateu
+    np.clip(NOTAS + muda, PISO, TETO, out=NOTAS)
+    proibe()
+
+
+def proibe():
+    """Refaz as células proibidas ao planejador: perto de algo na altura do voo."""
+    PROIBIDO.clear()
+    raio = math.ceil(MARGEM / PASSO)
+    ocupado = (NOTAS[:, :, camadas()] &gt; 0).any(axis=2)
+    for cl, cn in np.argwhere(ocupado).tolist():
+        ponto = cl * CELULA - LIMITE, cn * CELULA - LIMITE
+        centro_l, centro_n = (round(v / PASSO) for v in ponto)
+        for l in range(centro_l - raio, centro_l + raio + 1):
+            for n in range(centro_n - raio, centro_n + raio + 1):
+                no = (l * PASSO, n * PASSO)
+                if math.dist(no, ponto) &lt;= MARGEM:
+                    PROIBIDO.add(no)
+
+
+if __name__ == "__main__":  # testa sem drone
+    AQUI, RETO = [0, 0, -5], [1, 0, 0, 0]  # a 5 m de altura, nivelado, nariz ao norte
+    COS, SEN = math.cos(math.radians(5)), math.sin(math.radians(5))
+
+    def confere(nome, certo):
+        print("ok  " if certo else "ERRO", nome)
+
+    def leva(q, certo):
+        """Um ponto 10 m à frente do drone cai onde deveria?"""
+        ponto = corpo_para_mundo(np.array([[10.0, 0, 0]]), AQUI, q)
+        return np.allclose(ponto, certo, atol=0.01)
+
+    def tem(cima):
+        """Há algum cubo ocupado nesta altura?"""
+        return (NOTAS[:, :, round((cima - ORIGEM[2]) / CELULA)] &gt; 0).any()
+
+    parede = np.full((LINHAS, LARGURA), 4.0)  # 4 m à frente, na imagem toda
+    nada = np.full((LINHAS, LARGURA), np.inf)
+    v = np.arange(LINHAS)[:, None] - LINHAS / 2
+    mesa = np.where(v &gt; 0, 2 * FOCO / np.maximum(v, 1), np.inf) * np.ones(LARGURA)
+
+    confere("1: o canto de cima, à esquerda, olha para lá", (DIRECOES[0, 1:] &lt; 0).all())
+    borda = math.degrees(math.atan(DIRECOES[:, 1].max()))
+    confere("1: a borda da imagem fica a uns 36 graus", 35 &lt; borda &lt; 37)
+    confere("2: nariz a leste", leva([math.sqrt(0.5), 0, 0, math.sqrt(0.5)], [10, 0, 5]))
+    confere("2: nariz 10 graus para baixo", leva([COS, 0, -SEN, 0], [0, 9.85, 3.26]))
+    anota(mesa, AQUI, RETO)
+    confere("3: a mesa 2 m abaixo entra no mapa", tem(3))
+    confere("3: mas não barra o caminho", not PROIBIDO)
+    for _ in range(300):
+        anota(parede, AQUI, RETO)
+    confere("a parede à frente barra", tem(5) and (0, 4) in PROIBIDO)
+    for _ in range(15):
+        anota(nada, AQUI, RETO)
+    confere("a parede saiu: o caminho abre", not PROIBIDO)</code></pre>
+<p>No shell do ROS 2, até ver oito <code>ok</code>:</p>
+<pre><code>python3 mapa3d.py</code></pre>
+<details><summary>Dica do TODO 2</summary><p>Os pontos são linhas de uma matriz N×3. Para girar linhas, multiplique pela matriz transposta: <code>pontos @ R.T</code>.</p></details>
+<details><summary>Resposta do TODO 1</summary>
+<pre data-troca="todo1"><code>    direita = (u.ravel() - LARGURA / 2) / FOCO
+    baixo = (v.ravel() - LINHAS / 2) / FOCO</code></pre></details>
+<details><summary>Resposta do TODO 2</summary>
+<pre data-troca="todo2"><code>    ned = pontos @ rotacao(q).T + pos</code></pre></details>
+<details><summary>Resposta do TODO 3</summary>
+<pre data-troca="todo3"><code>    return np.abs(ALTURAS - ALTURA) &lt;= FOLGA</code></pre></details>
+
+<h2>Ligue a câmera ao voo</h2>
+<p>Já deixei prontos o serviço <code>camera</code>, que leva a imagem do Gazebo ao ROS 2, o <code>ros2/mostra3d.py</code> e uma vista em 3D no RViz. Em <code>voo.py</code>, troque os imports de <code>LaserScan</code>, <code>anota</code>, <code>mostra</code> e <code>planejador</code> por:</p>
+<pre data-troca="import"><code>import numpy as np
+from px4_msgs.msg import VehicleAttitude
+from sensor_msgs.msg import Image, PointCloud2
+
+from mapa3d import anota
+from mostra import caminho, pose
+from mostra3d import grade, nuvem
+from planejador import livre, planeja</code></pre>
+<p>No <code>__init__</code>, troque <code>self.scan = None</code> e a assinatura de <code>/scan</code> por:</p>
+<pre data-troca="init"><code>        self.imagem = None
+        self.q = None  # orientação completa, do corpo para NED
+        self.pub_nuvem = self.create_publisher(PointCloud2, "/nuvem", 1)
+        self.create_subscription(
+            Image, "/depth_camera", self.recebe_imagem, qos_profile_sensor_data
+        )
+        self.create_subscription(
+            VehicleAttitude,
+            "/fmu/out/vehicle_attitude",
+            self.recebe_atitude,
+            qos_profile_sensor_data,
+        )</code></pre>
+<p>No lugar de <code>recebe_scan</code>:</p>
+<pre data-troca="recebe"><code>    def recebe_imagem(self, m):
+        self.imagem = np.frombuffer(m.data, np.float32).reshape(m.height, m.width)
+        self.ciclos_sem_imagem = 0
+
+    def recebe_atitude(self, m):
+        self.q = m.q</code></pre>
+<p>Renomeie <code>ciclos_sem_lidar</code> para <code>ciclos_sem_imagem</code> no resto do arquivo, e ajuste a mensagem de “LIDAR mudo”. Em <code>mostra</code>, publique também a nuvem:</p>
+<pre data-troca="mostra"><code>        self.pub_nuvem.publish(nuvem())</code></pre>
+<p><strong>O começo de <code>ve</code> é seu</strong>: até a chamada de <code>anota</code>, que agora recebe a imagem, a posição e a orientação. E decida: a regra que ignorava o sensor abaixo de <code>ALTURA - 2</code> ainda é necessária?</p>
+<details><summary>Resposta</summary><p>Não. Ela existia porque o chão parecia muro. Agora o chão entra no mapa na altura dele, longe da faixa do voo.</p>
+<pre data-troca="ve"><code>        if self.imagem is None or self.q is None:
+            return
+        norte, leste, _ = self.pos
+        anota(self.imagem, self.pos, self.q)</code></pre></details>
+
+<h2>O galho</h2>
+<p>No <code>.env</code>, <code>DRONE=x500_depth</code>. Mantenha <code>MUNDO=walls</code> e a partida em Greenwich. Suba tudo e reabra o shell do ROS 2:</p>
+<pre><code>docker compose up -d --remove-orphans
+docker compose exec ros2 /ros_entrypoint.sh bash</code></pre>
+<p>Em outro terminal, ponha o galho no corredor, na altura do voo:</p>
+<pre id="galho"><code>docker compose exec sim gz service -s /world/walls/create --reqtype gz.msgs.EntityFactory --reptype gz.msgs.Boolean --timeout 3000 --req 'name: "galho", sdf: "&lt;sdf version=\"1.9\"&gt;&lt;model name=\"galho\"&gt;&lt;static&gt;true&lt;/static&gt;&lt;pose&gt;9.75 2 5.05 0 0 0&lt;/pose&gt;&lt;link name=\"l\"&gt;&lt;collision name=\"c\"&gt;&lt;geometry&gt;&lt;box&gt;&lt;size&gt;3.5 0.2 0.2&lt;/size&gt;&lt;/box&gt;&lt;/geometry&gt;&lt;/collision&gt;&lt;visual name=\"v\"&gt;&lt;geometry&gt;&lt;box&gt;&lt;size&gt;3.5 0.2 0.2&lt;/size&gt;&lt;/box&gt;&lt;/geometry&gt;&lt;/visual&gt;&lt;/link&gt;&lt;/model&gt;&lt;/sdf&gt;"'</code></pre>
+<pre><code>python3 voo.py</code></pre>
+<p>Arraste com o mouse para girar a vista do RViz. A cor indica a altura. O galho aparece solto no ar, e a rota passa ao lado dele.</p>
+<figure><img src="../assets/mapa-3d.png" alt="Mapa 3D no RViz: muros coloridos por altura e, no meio do corredor, um galho verde suspenso. No plano do chão há um traço preto embaixo dele, e a rota o contorna." style="width:100%;height:auto"><figcaption>Mapa montado em um dos meus voos; a rota foi redesenhada para a figura. O traço preto no plano é a sombra do galho: é tudo o que um mapa 2D teria.</figcaption></figure>
+<p>Agora baixe o galho. Recomece a simulação, o que também tira o galho atual, com <code>docker compose up -d --force-recreate sim camera</code>, e repita o comando do galho com altura <code>3.05</code> no lugar de <code>5.05</code>. <strong>Antes de voar, preveja</strong>: o que muda nos cubos, no plano e na rota?</p>
+<details><summary>Confira</summary><p>O galho continua nos cubos, mais baixo e de outra cor. No plano, a marca preta some. A rota segue reto, e o drone passa por cima.</p></details>
+<p class="nota">Se o drone não ficar pronto, veja <code>docker compose logs sim</code>. <code>Waiting for Gazebo world...</code> sem fim, depois de um <code>Segmentation fault</code>, é o Gazebo que caiu ao abrir. Aconteceu comigo uma vez, e recriar o <code>sim</code> resolveu.</p>
+
+<h2>Na câmera de verdade</h2>
+<p>Este código trata <code>inf</code> como “nada até 10 m”, e o mapa limpa o raio todo. A <a href="https://www.ros.org/reps/rep-0117.html">REP 117</a> define três avisos: <code>+inf</code>, nada no alcance; <code>-inf</code>, perto demais; <code>NaN</code>, medida inválida. Os dois últimos são “não sei”, e aqui não mudam o mapa. Antes de confiar em uma câmera real, veja o que o driver dela envia diante de um vidro ou de uma parede lisa. Se ele chamar “não sei” de “livre”, o mapa apaga um obstáculo que existe.</p>
+
+<h2>Versione</h2>
+<pre><code>git add . && git commit -m "Mapa 3D com câmera de profundidade"</code></pre>
+
+<h2>Teste a memória</h2>
+<div class="quiz" data-quiz='[
+{"p":"O pixel do centro da imagem marca 6 m. Onde está o ponto, no corpo do drone?","o":["Seis metros à frente","Seis metros para baixo","Seis metros à direita"],"c":0,"e":"No centro, u e v menos o centro dão zero: sobra só a frente."},
+{"p":"Você esquece a inclinação e usa só a proa. O que aparece no mapa quando o drone acelera?","o":["Os muros somem do mapa","O chão sobe à frente","A rota perde os pontos"],"c":1,"e":"Com o nariz para baixo, a câmera olha para o chão. Sem corrigir, ele parece estar mais alto do que está."},
+{"p":"Por que o galho a 3 m não barra a rota?","o":["A câmera não o enxerga","O mapa o apaga rápido","Ele está fora da faixa"],"c":2,"e":"Ele está no mapa. O planejador é que só consulta as camadas perto da altura do voo."},
+{"p":"A câmera envia NaN em um pixel. O que o mapa deve fazer?","o":["Marcar o raio como livre","Marcar o fim como ocupado","Deixar as notas como estão"],"c":2,"e":"NaN quer dizer não sei. Limpar com base nisso apaga obstáculos reais."}
+]'></div>
+
+<h2>Leitura recomendada</h2>
+<p><a href="https://www.hrl.uni-bonn.de/papers/hornung13auro-preprint.pdf">OctoMap: An Efficient Probabilistic 3D Mapping Framework Based on Octrees</a>. Leia as seções 1 e 3. É o mapa desta lição em versão eficiente: cubos de tamanhos variados e notas com piso e teto. Procure a palavra <em>clamping</em>.</p>
+
+<h2>Traga para a conversa</h2>
+<p>Volte ao Claude Code com dúvidas e responda sem consultar: o lidar via 270° ao redor, e a câmera vê 73° à frente. Em que manobra este drone pode bater em algo que a câmera ainda não viu? O que você mudaria no <code>voo.py</code> para evitar isso?</p>
+<footer>Testado em 26/12/2026 com PX4 v1.18.0 e Gazebo Harmonic, em Linux com RTX 3060, com o Gazebo sem janela e sem QGroundControl. O código desta página voou três vezes: duas desviando do galho e uma passando por cima. A menor distância até um muro foi de 0,9 m. A porta da lição 12 também foi testada com a câmera, em uma versão anterior com o mesmo mapa. Não testado no Mac nem no WSL2.</footer>
+</main></body></html>
