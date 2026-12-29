@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>15. Correr até onde se vê</title>
+<link rel="stylesheet" href="../assets/estilo.css"><script src="../assets/licao.js" defer></script>
+</head>
+<body><main>
+<p class="trilha">Lição 15 · Anterior: <a href="0014-olhar-antes-de-ir.html">Olhar antes de ir</a> · Consulta: <a href="../reference/mapa-do-stack.html">mapa do stack</a></p>
+<h1>Correr até onde se vê</h1>
+<p class="lead">O seu drone voa a 1 m/s, seja no aberto ou na quina. Hoje você descobre quem decide essa velocidade, testa a sua ideia do <code>PASSO</code> e faz o drone correr onde há espaço e frear onde não há.</p>
+
+<h2>A sua hipótese</h2>
+<p>Você propôs: para mudar a velocidade, basta mudar o <code>PASSO</code> da grade. Teste antes de ler o resto. O <code>vigia.py</code> agora também informa a velocidade.</p>
+<p>Faça três voos com ele ligado, recriando <code>sim</code> e <code>camera</code> antes de cada um, e anote a velocidade típica, a dos trechos rápidos e a duração:</p>
+<ol>
+<li>O código como está.</li>
+<li>Em <code>planejador.py</code>, <code>PASSO = 0.25</code>. Depois volte para <code>0.5</code>.</li>
+<li>Em <code>voo.py</code>, no passo “cheguei”, troque <code>&lt; 1.0</code> por <code>&lt; 2.0</code>. Neste, observe o drone nas quinas. Depois volte para <code>1.0</code>.</li>
+</ol>
+<details><summary>Os meus números</summary>
+<table><tr><th>Voo</th><th>Típica</th><th>Rápidos</th><th>Duração</th><th>Ao muro</th></tr>
+<tr><td>Como está</td><td>1,0 m/s</td><td>1,1 m/s</td><td>101 s</td><td>0,71 m</td></tr>
+<tr><td><code>PASSO = 0.25</code></td><td>0,9 m/s</td><td>1,0 m/s</td><td>114 s</td><td>0,89 m</td></tr>
+<tr><td>“Cheguei” a 2 m</td><td>1,5 m/s</td><td>2,0 m/s</td><td>66 s</td><td><strong>0,36 m</strong></td></tr></table>
+<p>Um voo por linha. No último, ele cortou uma quina quase raspando: do centro à ponta das hélices são uns 35 cm.</p>
+<p>Você acertou a direção: com passo menor, ele fica mais lento. Mas o passo mexe pouco na velocidade máxima, e o terceiro voo mostra quem manda nela.</p></details>
+
+<h2>Quem decide a velocidade</h2>
+<p>O nó nunca pede velocidade, só posição. O PX4 converte: velocidade ≈ <strong>0,95 × distância até o alvo</strong> (<code>MPC_XY_P</code>, o ganho do <a href="https://docs.px4.io/v1.18/en/flight_stack/controller_diagrams">controlador de posição</a>). Como o seu alvo está sempre a pouco mais de 1 m, ele voa a cerca de 1 m/s.</p>
+<p>Pense em um burro atrás de uma cenoura: mais longe a cenoura, mais ele corre. O <code>PASSO</code> só muda de quanto em quanto ela avança.</p>
+<table><tr><th></th><th>O que decide</th><th>Se for grande demais</th></tr>
+<tr><td><code>PASSO</code></td><td>Por <strong>onde</strong> dá para passar</td><td>Não enxerga vãos estreitos</td></tr>
+<tr><td>Distância do alvo</td><td><strong>Quão rápido</strong> passar</td><td>Corta a quina e não freia a tempo</td></tr></table>
+<p>O passo dinâmico que você sugeriu existe, e o <a href="https://octomap.github.io/">OctoMap</a> da lição 13 faz algo assim: cubos grandes no vazio, pequenos perto das coisas. Ele economiza conta. Reduzir o passo à metade multiplica as células por quase quatro.</p>
+
+<h2>A sua ideia, no lugar certo</h2>
+<p>“Dinâmico, de acordo com a quantidade de coisas” é a regra certa <strong>para a cenoura</strong>. Ponha o alvo no ponto mais distante da rota que dá para alcançar <strong>em linha reta</strong>:</p>
+<figure><svg viewBox="0 0 560 200" role="img" aria-label="Duas cenas. No aberto, o alvo fica longe, em linha reta. Perto da quina, o muro corta a linha reta, e o alvo fica na quina, perto." font-family="Charter,Georgia,serif" font-size="15" style="width:100%;height:auto">
+<g fill="none" stroke="#d9d5ca" stroke-width="3"><path d="M30 120H250"/><path d="M320 150H440V40"/></g>
+<rect x="330" y="30" width="80" height="90" fill="#22252a"/><text x="370" y="80" text-anchor="middle" fill="#fff">muro</text>
+<path d="M40 120H225" stroke="#2c6e49" stroke-width="4"/><path d="M370 150H432" stroke="#2c6e49" stroke-width="4"/><path d="M370 150L440 60" stroke="#a8431f" stroke-width="2" stroke-dasharray="6 5"/>
+<g fill="#2c6e49"><circle cx="40" cy="120" r="9"/><circle cx="370" cy="150" r="9"/></g><g fill="#a8431f"><circle cx="230" cy="120" r="7"/><circle cx="440" cy="150" r="7"/></g>
+<text x="40" y="148" text-anchor="middle">drone</text><text x="230" y="102" text-anchor="middle">alvo</text><text x="135" y="60" text-anchor="middle">aberto: longe, rápido</text><text x="370" y="180" text-anchor="middle">drone</text><text x="456" y="155">alvo</text><text x="456" y="80">quina: perto,</text><text x="456" y="98">devagar</text></svg>
+<figcaption>A mesma regra nos dois casos. Ninguém escreveu “freie na quina”.</figcaption></figure>
+<p>Falta um limite, <code>LONGE</code>. O drone tem de conseguir parar dentro do que está livre. Suponha 0,3 s de reação e freada de 2 m/s². Com o alvo a 3 m, a velocidade fica perto de 2,85 m/s. Quanto ele precisa para parar? E com o alvo a 5 m?</p>
+<details><summary>Conta</summary><p>Parada = <code>v × 0,3 + v² / (2 × 2)</code>. Com 2,85 m/s: 0,9 + 2,0 = <strong>2,9 m</strong>, e cabe nos 3 m. Com 4,75 m/s: 1,4 + 5,6 = <strong>7,1 m</strong>, e não cabe nos 5 m. É o seu palpite de 3 m, agora no lugar dele: à frente, e não dos lados.</p></details>
+
+<h2>Escreva</h2>
+<p>Em <code>planejador.py</code>, antes de <code>estimativa</code>:</p>
+<pre data-troca="reta"><code>def reta_livre(a, b):
+    """Dá para ir de a até b em linha reta sem encostar em nada?"""
+    partes = math.ceil(math.dist(a, b) / (PASSO / 2))
+    for k in range(2, partes + 1):  # pula o próprio lugar do drone
+        ponto = [a[i] + (b[i] - a[i]) * k / partes for i in (0, 1)]
+        # TODO 1: arredonde ponto para a grade; se a célula não for livre, False
+    return True</code></pre>
+<p>Teste sem voar. Deve imprimir <code>True False True</code>:</p>
+<pre id="testa"><code>python3 -c "
+import planejador as p
+antes = p.reta_livre((0, 0), (3, 0))
+p.PROIBIDO.add((1.5, 0.0))
+print(antes, p.reta_livre((0, 0), (3, 0)), p.reta_livre((0, 0), (0, 3)))"</code></pre>
+<p>Em <code>voo.py</code>, importe <code>reta_livre</code> do <code>planejador</code> e, perto de <code>OLHA</code>:</p>
+<pre data-troca="const"><code>LONGE = 3  # m; com o alvo além disto, a freada não cabe</code></pre>
+<p>Um método novo, antes de <code>trata_alvo</code>:</p>
+<pre data-troca="avanca"><code>    def avanca(self):
+        """Mira o ponto mais distante da rota que dá para alcançar em linha reta."""
+        aqui = self.pos[1], self.pos[0]  # leste, norte
+        while self.atual + 1 &lt; len(self.rota):
+            proximo = self.rota[self.atual + 1][:2]
+            break  # TODO 2: pare só se estiver além de LONGE ou sem reta livre
+            self.atual += 1</code></pre>
+<p>Chame <code>self.avanca()</code> em <code>trata_alvo</code>, logo antes de <code>rumo = self.rumo()</code>.</p>
+<p>Por fim, <code>tenho_caminho</code>. Ele confere se os <em>pontos</em> da rota estão livres. Isso ainda basta, agora que o drone pula pontos?</p>
+<details><summary>Resposta do TODO 1</summary>
+<pre data-troca="todo1"><code>        if not livre(tuple(round(v / PASSO) * PASSO for v in ponto)):
+            return False</code></pre></details>
+<details><summary>Resposta do TODO 2</summary>
+<pre data-troca="todo2"><code>            if math.dist(aqui, proximo) &gt; LONGE or not reta_livre(aqui, proximo):
+                break</code></pre></details>
+<details><summary>Resposta sobre <code>tenho_caminho</code></summary>
+<p>Não. Um obstáculo pode surgir na reta entre o drone e o alvo, sem tocar nos pontos que faltam. Antes do <code>return</code>:</p>
+<pre data-troca="caminho"><code>        aqui = self.pos[1], self.pos[0]
+        barrada = barrada or not reta_livre(aqui, self.rota[self.atual][:2])</code></pre></details>
+
+<h2>Voe, e olhe o pouso</h2>
+<p>Voe com o vigia. Compare a duração e a velocidade com o seu primeiro voo. Depois, veja <strong>onde</strong> ele pousou: o destino é E8,5 N−6. O que aconteceu, e em que linha?</p>
+<details><summary>Resposta</summary>
+<p>Nos meus testes, pousou 1,1 m além do destino. O nó pede o pouso a 1 m do último ponto, e agora o drone chega ali embalado. Tentei só trocar 1,0 por 0,3, e ele ainda passou 0,8 m: cruzava os 0,3 m correndo. <strong>Perto não é parado.</strong> No fim da rota, exija os dois.</p>
+<p>No <code>__init__</code>, <code>self.vel = 0.0</code>. Em <code>recebe_pos</code>:</p>
+<pre data-troca="vel"><code>        self.vel = math.hypot(m.vx, m.vy)  # m/s, na horizontal</code></pre>
+<p>Em <code>trata_objetivo</code>, troque a linha do <code>1.0</code> por:</p>
+<pre data-troca="fim"><code>        falta = math.dist(self.pos, alvo)
+        if self.atual == len(self.rota) - 1:
+            chegou = falta &lt; 0.3 and self.vel &lt; 0.3  # perto e parado
+        else:
+            chegou = falta &lt; 1.0
+        if chegou:</code></pre></details>
+<details><summary>Os meus números</summary><p>Três voos: de 62 a 66 s, contra 101 s antes. Velocidade típica de 1,7 a 2,1 m/s, e 2,6 m/s nos trechos rápidos. A menor distância até um muro foi de 0,68 m, e ele pousou a 0,3 m do destino ou menos.</p></details>
+<p>Agora experimente <code>LONGE = 5</code>. Você já fez a conta: <strong>preveja</strong> o que acontece com o drone, e não só com o relógio.</p>
+<details><summary>Confira</summary><p>No meu voo, ele ganhou só uns 7 segundos em 60, chegou a se inclinar 38° e afundou 2 m na largada. Inclinado assim, o drone usa parte da força para acelerar, e sobra menos para se sustentar. Volte para 3.</p></details>
+
+<h2>O preço</h2>
+<p>Repita a surpresa da lição 14 com <code>python3 surpresa.py 2.5</code>. Mais rápido, a mesma distância ainda basta?</p>
+<details><summary>Os meus números</summary><p>Três voos com cada distância. A 2,5 m, o drone passou a 0,60 a 0,67 m do poste; na lição 14, mais devagar, eram 0,78 a 0,91 m. A 4 m, de 0,64 a 0,83 m. Escapou em todos, com menos folga. A quina ajuda: perto dela, a regra já o tinha feito frear.</p></details>
+
+<h2>Versione</h2>
+<pre><code>git add . && git commit -m "Velocidade conforme a distância livre"</code></pre>
+
+<h2>Teste a memória</h2>
+<div class="quiz" data-quiz='[
+{"p":"O nó só envia posições. Por que o drone corre mais com o alvo longe?","o":["O A* devolve menos pontos","O PX4 multiplica a distância","O enlace manda mais mensagens"],"c":1,"e":"O controlador de posição pede uma velocidade proporcional ao que falta: uns 0,95 por metro."},
+{"p":"Você reduz o PASSO à metade. O que com certeza aumenta?","o":["As células a visitar","A velocidade máxima","A distância de parada"],"c":0,"e":"O passo é a resolução do mapa do planejador. Metade do passo, quase quatro vezes as células."},
+{"p":"Por que o alvo se aproxima sozinho antes de uma quina?","o":["A câmera reduz o alcance","O PX4 detecta o muro","A reta cruza a margem"],"c":2,"e":"O ponto depois da quina existe na rota, mas a linha reta até ele passa perto do muro."},
+{"p":"A velocidade dobra. O que ocorre com a parte da freada?","o":["Dobra de tamanho","Fica quatro vezes maior","Continua do mesmo tamanho"],"c":1,"e":"Ela cresce com o quadrado da velocidade. A parte da reação é que só dobra."}
+]'></div>
+
+<h2>Leitura recomendada</h2>
+<p><a href="https://docs.px4.io/v1.18/en/flight_stack/controller_diagrams">PX4: Controller Diagrams</a>, a seção do controlador de posição do multirrotor. Procure o bloco em que a posição vira velocidade: é o seu 0,95.</p>
+
+<h2>Traga para a conversa</h2>
+<p>Volte ao Claude Code com dúvidas, os números dos seus voos, e responda sem consultar: na próxima lição, um obstáculo vai atravessar o corredor. O mapa guarda uma nota por cubo. Que informação falta nele para o drone decidir entre esperar, passar antes ou desviar, e como você a tiraria de duas imagens seguidas?</p>
+<footer>Testado em 29/12/2026 com PX4 v1.18.0 e Gazebo Harmonic, em Linux com RTX 3060, com o Gazebo sem janela e sem QGroundControl. O código desta página completou três voos. Os seis testes da surpresa usaram a versão anterior ao conserto do pouso. Não testado no Mac nem no WSL2, nem com o lidar.</footer>
+</main></body></html>

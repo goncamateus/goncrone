@@ -160,6 +160,17 @@
 <tr><td>No PX4, modo Position</td><td><code>CP_GO_NO_DATA</code> = 0: não anda para onde não há sensor</td></tr>
 </table>
 
+<h2>Velocidade</h2>
+<p class="nota">Vem da <a href="../lessons/0015-correr-ate-onde-ve.html">lição 15</a>.</p>
+<table>
+<tr><th>O quê</th><th>Como</th></tr>
+<tr><td>Só com alvos de posição</td><td>Velocidade ≈ 0,95 × distância até o alvo (<code>MPC_XY_P</code>)</td></tr>
+<tr><td>Onde pôr o alvo</td><td>No ponto mais distante da rota com reta livre, até <code>LONGE</code></td></tr>
+<tr><td>Distância de parada</td><td>v × reação + v² / (2 × freada)</td></tr>
+<tr><td><code>PASSO</code></td><td>Resolução do planejador; metade dele, quase 4 vezes as células</td></tr>
+<tr><td>Fim da rota</td><td>Perto e parado, antes de pedir o pouso</td></tr>
+</table>
+
 <h2>Missão</h2>
 <p class="nota">Vem da <a href="../lessons/0005-primeira-missao.html">lição 5</a>.</p>
 <table>

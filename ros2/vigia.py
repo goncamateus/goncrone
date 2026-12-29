@@ -1,4 +1,7 @@
-"""Vigia: quanto o drone anda para onde a câmera não olha. Só escuta, não comanda."""
+"""Vigia: a velocidade do voo, e quanto ele anda para onde a câmera não olha.
+
+Só escuta, não comanda.
+"""
 import math
 
 import rclpy
@@ -9,11 +12,14 @@ from rclpy.qos import qos_profile_sensor_data
 MEIA_VISTA = 36  # graus para cada lado do nariz
 andou = cego = 0.0  # metros
 antes = None
+velocidades = []  # m/s, com o drone no alto
 
 
 def recebe(m):
     global andou, cego, antes
     agora = (m.y, m.x)  # leste, norte
+    if m.z < -4:
+        velocidades.append(math.hypot(m.vx, m.vy))
     if antes is None or math.dist(antes, agora) >= 0.1:
         if antes is not None:
             passo = math.dist(antes, agora)
@@ -39,3 +45,7 @@ try:
 except (KeyboardInterrupt, ExternalShutdownException):
     pass
 print(f"andou {andou:.1f} m, {cego:.1f} m às cegas")
+if velocidades:
+    velocidades.sort()
+    meio, topo = (velocidades[int(len(velocidades) * f)] for f in (0.5, 0.95))
+    print(f"velocidade típica {meio:.1f} m/s, nos trechos rápidos {topo:.1f} m/s")

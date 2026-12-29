@@ -93,3 +93,7 @@
 - Medido, 3 voos por caso: poste a 1,3 m toca com ou sem a regra; a 1,8 m, 0,53 a 0,59 m sem e 0,66 a 0,86 m com; a 2,5 m, 0,78 a 0,91 m com.
 - Lição de método: um sucesso isolado enganou (0,48 m); só a repetição mostrou que a 1,3 m a regra não salva. No máximo 3 simulações com câmera em paralelo; com 5, a imagem cai para ~6 Hz.
 - Próximas opções: limite de espera e decisão de missão; velocidade conforme a distância livre; A* em 3D; missão final.
+- Lição 14 concluída em 2026-12-29. O usuário quer chegar a obstáculos dinâmicos e acha o planejamento muito reativo. Caminho sugerido: velocidade conforme a distância livre, depois objeto em movimento.
+- Lição 15 (velocidade pela distância do alvo) entregue em 2026-12-29. Abre com a hipótese do usuário (mudar o `PASSO`), que ele pediu para virar atividade: em voo, metade do passo deu 114 s contra 101 s. O usuário altera `planejador.py` (`reta_livre`) e `voo.py` (`avanca`, `tenho_caminho`, fim da rota). `ros2/vigia.py` agora informa a velocidade.
+- Medido: `LONGE = 3`, 3 voos de 62 a 66 s, mínimo de 0,68 m do muro, pouso a até 0,3 m do destino. `LONGE = 5`: só 7 s a menos, inclinação de 38° e queda de 2 m na largada. Exigir só distância no fim ainda passava 0,8 m do destino; é preciso exigir velocidade baixa também.
+- Próxima, desejo do usuário: obstáculo em movimento (estimar velocidade a partir do mapa ou de imagens seguidas).
