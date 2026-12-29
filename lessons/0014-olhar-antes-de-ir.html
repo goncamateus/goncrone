@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>14. Olhar antes de ir</title>
+<link rel="stylesheet" href="../assets/estilo.css"><script src="../assets/licao.js" defer></script>
+</head>
+<body><main>
+<p class="trilha">Lição 14 · Anterior: <a href="0013-ver-em-tres-dimensoes.html">Ver em três dimensões</a> · Consulta: <a href="../reference/mapa-do-stack.html">mapa do stack</a></p>
+<h1>Olhar antes de ir</h1>
+<p class="lead">Nas quinas, o seu drone anda para um lado e olha para outro. Hoje você mede isso, escreve a regra que corrige e descobre até onde ela protege.</p>
+
+<h2>Você tinha razão</h2>
+<p>Você respondeu que, neste voo, não via onde o drone poderia bater. Medi: em 78 m, só 0,2 m passaram por cubos que a câmera nunca tinha visto. <strong>Com tudo parado, o mapa já conhecia o caminho.</strong> O risco que sugeri quase não existe ali.</p>
+<p>Mas você também suspeitou das quinas, e elas importam por outro motivo. Lá o drone confia no que viu segundos atrás, sem conferir. Se algo mudou nesse tempo, ele não sabe.</p>
+
+<h2>Meça primeiro</h2>
+<p>Deixei pronto o <code>ros2/vigia.py</code>. Ele só escuta a posição e compara duas direções: para onde o drone <strong>andou</strong> e para onde o <strong>nariz</strong> aponta. Acima de 36° de diferença, o caminho está fora da imagem.</p>
+<figure><svg viewBox="0 0 560 210" role="img" aria-label="Vista de cima de uma quina. O drone anda para baixo, mas o nariz e o cone de visão apontam para a direita. Um poste na direção do movimento fica fora do cone." font-family="Charter,Georgia,serif" font-size="15" style="width:100%;height:auto">
+<path d="M200 70L430 40L370 200Z" fill="#2c6e49" opacity=".16"/><rect x="250" y="0" width="150" height="34" fill="#22252a"/><text x="325" y="22" text-anchor="middle" fill="#fff">muro</text>
+<path d="M200 0V70" stroke="#d9d5ca" stroke-width="3"/><path d="M200 78V132" stroke="#a8431f" stroke-width="3"/><path d="M193 128L200 142L207 128Z" fill="#a8431f"/>
+<circle cx="200" cy="70" r="9" fill="#2c6e49"/><rect x="190" y="160" width="20" height="20" fill="#a8431f"/>
+<text x="180" y="75" text-anchor="end">drone</text><text x="185" y="118" text-anchor="end" fill="#a8431f">anda para cá</text><text x="180" y="176" text-anchor="end">poste</text><text x="330" y="112" text-anchor="middle" fill="#2c6e49">a câmera vê isto</text></svg>
+<figcaption>Vista de cima. O nariz já virou para o próximo trecho, e o corpo ainda não.</figcaption></figure>
+<p>Suba tudo com o <code>x500_depth</code>. O serviço <code>camera</code> mudou, então precisa ser recriado:</p>
+<pre><code>docker compose up -d --force-recreate sim camera</code></pre>
+<p>Em um shell do ROS 2, <code>python3 vigia.py</code>. Em outro, <code>python3 voo.py</code>. Quando o drone pousar, pare o vigia com <kbd>Ctrl+C</kbd> e <strong>anote o resultado</strong>. Nos meus voos, com o seu código, foram uns 8 m às cegas em 79. Onde eles se concentram?</p>
+
+<h2>A regra</h2>
+<p><strong>Só ande para onde está olhando.</strong> Se o próximo ponto da rota estiver a mais de 25° do nariz, pare, gire e depois siga. É menos que os 36° da borda da imagem: a folga cobre a largura do próprio drone.</p>
+<p>O PX4 faz algo parecido no modo Position. Na <a href="https://docs.px4.io/v1.18/en/computer_vision/collision_prevention">Collision Prevention</a>, sem sensor em uma direção, a velocidade nela é zero, a menos que você ligue <code>CP_GO_NO_DATA</code>. No Offboard, essa proteção é por sua conta.</p>
+
+<h3>Escreva</h3>
+<p>Em <code>voo.py</code>, perto de <code>NAN</code>:</p>
+<pre data-troca="const"><code>OLHA = math.radians(25)  # nariz mais torto que isto: para e gira</code></pre>
+<p>No <code>__init__</code>:</p>
+<pre data-troca="init"><code>        self.olhando = None  # onde parou para girar o nariz</code></pre>
+<p>Troque <code>trata_direcao_proa</code> por <code>rumo</code>. Ela olha para o <em>próximo</em> ponto, e não mais para o quarto adiante:</p>
+<pre data-troca="rumo"><code>    def rumo(self):
+        """Direção do próximo ponto da rota, como proa."""
+        l, n, _ = self.rota[self.atual]
+        norte, leste, _ = self.pos
+        if math.dist((l, n), (leste, norte)) &lt; 0.3:
+            return NAN  # em cima do ponto não há direção: mantém a proa
+        return math.atan2(l - leste, n - norte)</code></pre>
+<p><strong>O resto é seu</strong>, em <code>trata_alvo</code> e <code>trata_objetivo</code>. Pense nestas três perguntas antes de escrever:</p>
+<ol>
+<li>A diferença entre 350° e 10° é 20°, não 340°. Que função que você já usa resolve isso?</li>
+<li>Parado, qual é o alvo? O que acontece se você usar <code>self.pos</code> de novo a cada ciclo?</li>
+<li><code>trata_objetivo</code> compara a posição com o alvo. O que ele conclui quando o alvo é o ponto de parada?</li>
+</ol>
+<details><summary>Dicas</summary><p>1: <code>math.remainder(a - b, math.tau)</code>. 2: o drone vai derivando, porque o alvo anda com ele; guarde a posição uma vez só, como em <code>parado</code>. 3: ele acha que chegou e pula pontos da rota.</p></details>
+<details><summary>Resposta: <code>trata_alvo</code></summary>
+<pre data-troca="alvo"><code>    def trata_alvo(self):
+        if self.sem_rota:  # gira, procurando
+            return self.parado, math.remainder(self.proa + 0.5, math.tau)
+        rumo = self.rumo()
+        if abs(math.remainder(rumo - self.proa, math.tau)) &gt; OLHA:
+            self.olhando = self.olhando or self.pos  # guarda só a primeira
+            return self.olhando, rumo
+        self.olhando = None
+        return enu_para_ned(*self.rota[self.atual]), rumo</code></pre>
+<p>Se <code>rumo</code> for <code>NAN</code>, a comparação é falsa, e o drone segue. É o que permite decolar.</p></details>
+<details><summary>Resposta: <code>trata_objetivo</code></summary>
+<p>No começo do método:</p>
+<pre data-troca="objetivo"><code>        if self.sem_rota or self.olhando:
+            return</code></pre></details>
+
+<h2>Girar borra o mapa</h2>
+<p>A regra faz o drone girar mais, e isso expôs um defeito no código que <strong>eu</strong> passei na lição 13. Em meus testes com o computador sobrecarregado, o drone parava e avisava <code>sem rota</code> para sempre. Uma parede fantasma tinha caído em cima do destino.</p>
+<p>O nó roda 10 vezes por segundo. Se a imagem nova atrasa, ele anota de novo a anterior, só que com a orientação <em>de agora</em>. Com o drone girando a 100° por segundo, 0,1 s de atraso já desvia um ponto a 10 m em quanto?</p>
+<details><summary>Resposta</summary><p>São 10°, ou 1,7 m de lado. E o fantasma fica: o mapa só apaga o que a câmera olha.</p></details>
+<p>É a regra da idade da lição 11, agora entre dois dados: <strong>uma foto só vale com a posição e a orientação de quando foi tirada</strong>. Guarde as três juntas, na chegada da imagem:</p>
+<pre data-troca="foto"><code>    def recebe_imagem(self, m):
+        self.ciclos_sem_imagem = 0
+        if self.pos is None or self.q is None:
+            return
+        imagem = np.frombuffer(m.data, np.float32).reshape(m.height, m.width)
+        self.imagem = imagem, self.pos, self.q  # e de onde ela foi tirada</code></pre>
+<p>Em <code>checa_sensores</code>, basta <code>if self.imagem is None:</code>. E em <code>anota_rota</code>, a chamada vira <code>anota3d(*self.imagem)</code>.</p>
+<p class="nota">Ainda é aproximado: a imagem leva alguns milissegundos para chegar. Sistemas reais casam os dois pelo <code>timestamp</code>.</p>
+
+<h2>Prove</h2>
+<p>Recrie <code>sim</code> e <code>camera</code>, e repita o voo com o vigia. Os metros às cegas devem cair muito. Antes de ver o relógio: o voo ficou mais lento?</p>
+<details><summary>Os meus números</summary><p>De 5 a 9 m às cegas antes, de 0,3 a 1,1 m depois. O tempo quase não mudou, perto de 100 s: o drone gira rápido, e as paradas são curtas.</p></details>
+
+<h2>A surpresa</h2>
+<p>Olhar resolve? Teste. O <code>ros2/surpresa.py</code> cria um poste na primeira quina quando o drone está a uma certa distância dela. Reinicie a simulação e abra um shell para cada comando, nesta ordem:</p>
+<pre><code>docker compose up -d --force-recreate sim camera</code></pre>
+<pre><code>python3 surpresa.py 2.5</code></pre>
+<pre><code>python3 voo.py</code></pre>
+<p>O drone vê o poste, refaz a rota e contorna. Agora repita com <code>1.3</code>, sempre recriando a simulação. <strong>Preveja antes</strong>: ele está olhando para o lugar certo. Escapa?</p>
+<details><summary>Os meus números</summary>
+<p>Três voos por linha, medidos do centro do drone à face do poste. O drone tem uns 35 cm do centro à ponta das hélices, então menos que isso é toque.</p>
+<table><tr><th>Poste surge a</th><th>Antes da regra</th><th>Com a regra</th></tr>
+<tr><td>1,3 m</td><td>0,28 a 0,44 m: toca</td><td>0,22 a 0,42 m: toca</td></tr>
+<tr><td>1,8 m</td><td>0,53 a 0,59 m</td><td>0,66 a 0,86 m</td></tr>
+<tr><td>2,5 m</td><td>não medi</td><td>0,78 a 0,91 m</td></tr></table>
+<p>A 1,3 m, a regra não salvou. O drone vê, mas vem a cerca de 1 m/s e não para a tempo.</p></details>
+<p>Essa é a lição de verdade: <strong>olhar só ajuda se sobrar espaço para frear</strong>. A regra garante que o drone veja o obstáculo cedo, a até 10 m, e não quando já está em cima dele. O que surge dentro da distância de parada, nenhuma regra de olhar evita. Aí só voando mais devagar.</p>
+
+<h2>O que ainda não está coberto</h2>
+<ul>
+<li><strong>Subir e descer.</strong> A câmera vê uns 29° para cima e para baixo. A regra só cuida da horizontal: na decolagem e no pouso, o drone continua sem olhar. Drones reais costumam levar um sensor apontado para baixo.</li>
+<li><strong>Quem vem pelo lado ou por trás.</strong> A regra evita que o drone bata em algo, e não que algo bata nele.</li>
+<li><strong>Velocidade.</strong> O código não a controla. Quem decide é o PX4, e a distância de parada cresce com ela.</li>
+</ul>
+
+<h2>Versione</h2>
+<pre><code>git add . && git commit -m "Olhar antes de ir"</code></pre>
+
+<h2>Teste a memória</h2>
+<div class="quiz" data-quiz='[
+{"p":"O poste surge a 1,3 m, bem à frente do nariz, e o drone o toca. O que faltou?","o":["Uma câmera mais larga","Espaço para poder frear","Um mapa mais detalhado"],"c":1,"e":"Ele viu o poste. A 1 m/s, a distância não bastou para parar."},
+{"p":"O nariz está em 350 graus e o rumo é 10 graus. O que o drone faz?","o":["Para e gira o nariz","Segue, com o nariz girando","Para e refaz a rota"],"c":1,"e":"A diferença real é 20 graus, abaixo do limite de 25. Sem o remainder, a conta daria 340."},
+{"p":"Por que trata_objetivo ignora o alvo enquanto o drone gira?","o":["Senão pularia pontos da rota","Senão giraria para sempre","Senão perderia o modo Offboard"],"c":0,"e":"Parado sobre o próprio alvo, a distância é zero: ele acharia que chegou."},
+{"p":"Em qual destes casos a regra de olhar não ajuda em nada?","o":["Uma quina bem fechada","Uma rota nova para trás","Um galho embaixo dele"],"c":2,"e":"Ela compara direções na horizontal. No pouso, nada olha para baixo."}
+]'></div>
+
+<h2>Leitura recomendada</h2>
+<p><a href="https://docs.px4.io/v1.18/en/computer_vision/collision_prevention">PX4: Collision Prevention</a>, a seção <em>Algorithm Description</em>. Procure como ele usa a distância, a velocidade e o atraso do sensor para decidir quando frear.</p>
+
+<h2>Traga para a conversa</h2>
+<p>Volte ao Claude Code com dúvidas, os seus dois números do vigia, e responda sem consultar: se o drone voasse três vezes mais rápido, o que mudaria na escolha dos 25°, do alcance de 10 m e da margem de 0,8 m?</p>
+<footer>Testado em 28/12/2026 com PX4 v1.18.0 e Gazebo Harmonic, em Linux com RTX 3060, com o Gazebo sem janela e sem QGroundControl. O código desta página completou dois voos inteiros, um deles com a surpresa, e mais nove encontros com o poste, cortados aos 46 segundos. A menor distância até um muro foi de 0,7 m, um pouco menos que os 0,9 m de antes. Não testado no Mac nem no WSL2.</footer>
+</main></body></html>

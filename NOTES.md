@@ -87,3 +87,9 @@
 - Medido: imagem 640x480 a 29 Hz entre containers, ~8 ms por imagem no mapa, 99,7% dos cubos (fora do chão) a até 25 cm da superfície real. O lidar 2D via o galho em 37 de 81 varreduras, só com o drone inclinado.
 - O Gazebo caiu uma vez ao subir (segfault em `gz::transport`); recriar o `sim` resolveu.
 - Próximas opções: limite de espera e decisão de missão; A* em 3D (passar por cima do galho); só avançar para onde a câmera já olhou; missão final.
+- Lição 13 concluída e commitada em 2026-12-28 (`dbcd7f1`, a pedido do usuário). No mundo parado, só 0,2 de 78 m passam por cubos nunca vistos: o usuário tinha razão ao não ver ameaça estática.
+- Lição 14 (olhar antes de ir) entregue em 2026-12-28. Prontos: `ros2/vigia.py` (metros às cegas), `ros2/surpresa.py DISTANCIA` (poste na quina) e a ponte `SpawnEntity` no serviço `camera` (o objeto é criado, mas a resposta não volta). O usuário altera `voo.py`.
+- Defeito meu na lição 13: a imagem era anotada com a orientação do ciclo, não a da chegada. Sob carga e girando, um fantasma caía no destino e o drone travava em `sem rota` (4 de 5 voos); guardando imagem, posição e orientação juntas, 5 de 5 terminaram.
+- Medido, 3 voos por caso: poste a 1,3 m toca com ou sem a regra; a 1,8 m, 0,53 a 0,59 m sem e 0,66 a 0,86 m com; a 2,5 m, 0,78 a 0,91 m com.
+- Lição de método: um sucesso isolado enganou (0,48 m); só a repetição mostrou que a 1,3 m a regra não salva. No máximo 3 simulações com câmera em paralelo; com 5, a imagem cai para ~6 Hz.
+- Próximas opções: limite de espera e decisão de missão; velocidade conforme a distância livre; A* em 3D; missão final.

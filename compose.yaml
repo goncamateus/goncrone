@@ -81,7 +81,8 @@ services:
       "$$SCAN@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan"
       --ros-args -r "$$SCAN:=/scan"'
 
-  # O mesmo papel, para a câmera de profundidade (DRONE=x500_depth)
+  # O mesmo papel, para a câmera de profundidade (DRONE=x500_depth).
+  # A última linha deixa o ros2/surpresa.py criar objetos: só existe na simulação
   camera:
     image: uav/ros2:jazzy
     networks:
@@ -92,6 +93,7 @@ services:
     command: >
       ros2 run ros_gz_bridge parameter_bridge
       /depth_camera@sensor_msgs/msg/Image[gz.msgs.Image
+      /world/${MUNDO:-default}/create@ros_gz_interfaces/srv/SpawnEntity
 
   # O único caminho entre o PX4 e o ROS 2. Imagem do controle: só precisa de Python
   enlace:

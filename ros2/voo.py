@@ -7,7 +7,7 @@ from geometry_msgs.msg import PoseStamped
 from mapa import anota
 from mapa3d import anota as anota3d
 from mostra import caminho, grade, pose
-from mostra3d import nuvem
+from mostra3d import grade as grade3d, nuvem
 from nav_msgs.msg import OccupancyGrid, Path
 from planejador import ALTURA, livre, planeja
 from px4_msgs.msg import (
@@ -25,6 +25,7 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image, LaserScan, PointCloud2
 
 NAN = float("nan")
+OLHA = math.radians(25)  # nariz mais torto que isto: para e gira
 
 
 def enu_para_ned(leste, norte, cima):
@@ -48,6 +49,7 @@ class Voo(Node):
         self.parado = None  # onde esperar, quando não há rota
         self.imagem = None
         self.q = None  # orientação completa, do corpo para NED
+        self.olhando = None  # onde parou para girar o nariz
         self.is_depth_camera = "depth" in os.getenv("PX4_SIM_MODEL")
         self.rota = planeja()
 
@@ -108,6 +110,7 @@ class Voo(Node):
         """Publica o que o RViz desenha."""
         if self.is_depth_camera:
             self.nuvem_pub.publish(nuvem())
+            self.mapa_pub.publish(grade3d())
         else:
             self.mapa_pub.publish(grade())
         norte, leste, baixo = self.pos
@@ -127,8 +130,11 @@ class Voo(Node):
         self.ciclos_sem_lidar = 0
 
     def recebe_imagem(self, m):
-        self.imagem = np.frombuffer(m.data, np.float32).reshape(m.height, m.width)
         self.ciclos_sem_imagem = 0
+        if self.pos is None or self.q is None:
+            return
+        imagem = np.frombuffer(m.data, np.float32).reshape(m.height, m.width)
+        self.imagem = imagem, self.pos, self.q  # e de onde ela foi tirada
 
     def recebe_atitude(self, m):
         self.q = m.q
@@ -187,7 +193,7 @@ class Voo(Node):
         if not self.checa_sensores(baixo):
             return
 
-        anota3d(self.imagem, self.pos, self.q) if self.is_depth_camera else anota(
+        anota3d(*self.imagem) if self.is_depth_camera else anota(
             self.scan, leste, norte, self.proa
         )
 
@@ -216,14 +222,23 @@ class Voo(Node):
             return NAN  # perto demais para ter direção: mantém a proa
         return math.atan2(l - leste, n - norte)
 
+    def rumo(self):
+        """Direção do próximo ponto da rota, como proa."""
+        l, n, _ = self.rota[self.atual]
+        norte, leste, _ = self.pos
+        if math.dist((l, n), (leste, norte)) < 0.3:
+            return NAN  # em cima do ponto não há direção: mantém a proa
+        return math.atan2(l - leste, n - norte)
+
     def trata_alvo(self):
-        if self.sem_rota:
-            alvo = self.parado
-            proa = math.remainder(self.proa + 0.5, math.tau)  # gira, procurando
-        else:
-            alvo = enu_para_ned(*self.rota[self.atual])
-            proa = self.trata_direcao_proa()
-        return alvo, proa
+        if self.sem_rota:  # gira, procurando
+            return self.parado, math.remainder(self.proa + 0.5, math.tau)
+        rumo = self.rumo()
+        if abs(math.remainder(rumo - self.proa, math.tau)) > OLHA:
+            self.olhando = self.olhando or self.pos  # guarda só a primeira
+            return self.olhando, rumo
+        self.olhando = None
+        return enu_para_ned(*self.rota[self.atual]), rumo
 
     def define_trajetoria(self):
         self.anota_rota()
@@ -270,6 +285,8 @@ class Voo(Node):
         return True
 
     def trata_objetivo(self, alvo):
+        if self.sem_rota or self.olhando:
+            return
         if not self.sem_rota and math.dist(self.pos, alvo) < 1.0:
             self.get_logger().info(f"cheguei em {self.rota[self.atual]}")
             self.atual += 1
